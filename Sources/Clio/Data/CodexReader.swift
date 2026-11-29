@@ -23,19 +23,47 @@ final class CodexReader {
 
     private(set) var revision = 0
 
-    private let scanners: [LogScanner]
-    private var events: [String: UsageEvent] = [:]
-    /// Latest model named in each session file. Subagent sessions log a
-    /// different model alongside their parent, so it is not shared across files.
-    private var models: [String: String] = [:]
-    /// Conversation id from `session_meta`, keyed by file path.
-    private var sessionIDs: [String: String] = [:]
-    /// Latest `total_token_usage` seen in each session file.
-    private var totals: [String: [String: Int]] = [:]
-    private var timers: [String: RequestTimer] = [:]
-    private var timingQualities: [String: TimingQuality] = [:]
+    /// One turn's usage as its rollout records it; copies across files are
+    /// resolved when the files are merged.
+    private struct Record: Codable {
+        let key: String
+        let timestamp: Date
+        let model: String
+        let counts: TokenCounts
+        let sessionID: String
+        let timing: Timing?
+    }
+
+    /// Request span; sleep is subtracted at merge time.
+    private struct Timing: Codable {
+        let start: Date?
+        let end: Date
+        let quality: TimingQuality
+    }
+
+    private struct FileOutput: Codable {
+        var records: [Record] = []
+        var quota: RateLimitSnapshot?
+    }
+
+    /// What a rollout's earlier lines established for the ones that follow.
+    private struct Rollout {
+        /// Latest model named in the file. Subagent sessions log a different
+        /// model alongside their parent, so it is not shared across files.
+        var model: String?
+        /// Conversation id from `session_meta`.
+        var sessionID: String?
+        /// Latest `total_token_usage`.
+        var total: [String: Int]?
+        var timer = RequestTimer()
+    }
+
+    private let scanners: [LogScanner<FileOutput>]
+    private var rollouts: [String: Rollout] = [:]
     private let sleepHistory: () -> SleepTimeline
-    private var sleeps = SleepTimeline()
+    private var sleeps: SleepTimeline?
+    private var merged: (events: [String: UsageEvent], quota: RateLimitSnapshot?) = ([:], nil)
+    private var visibleCount = 0
 
     /// Standard response items put their timing fields before the body. Read
     /// that prefix without decoding tool output; other layouts use the full parser.
@@ -161,7 +189,7 @@ final class CodexReader {
         }
     }
 
-    private enum TimingQuality: Int {
+    private enum TimingQuality: Int, Codable {
         case notification, response, usageRecord
     }
 
@@ -204,8 +232,7 @@ final class CodexReader {
             }
         }
 
-        mutating func finish(at date: Date, counts: [String: Int], sleeps: SleepTimeline)
-            -> (duration: TimeInterval, quality: TimingQuality)? {
+        mutating func finish(at date: Date, counts: [String: Int]) -> Timing {
             var end = date
             var quality = TimingQuality.notification
             if let toolOutput, date.timeIntervalSince(toolOutput) <= 0.1, let output {
@@ -220,20 +247,19 @@ final class CodexReader {
                 end = record.timestamp
                 quality = .usageRecord
             }
-            let seconds = sleeps.estimatedDuration(from: start ?? boundary, to: end)
+            let timing = Timing(start: start ?? boundary, end: end, quality: quality)
             // A delayed usage notification must not displace a newer tool result
             // or the response's actual end as the next request's boundary.
             self = RequestTimer(boundary: max(boundary ?? end, end), lastFinish: date)
-            return seconds.map { (duration: $0, quality: quality) }
+            return timing
         }
     }
 
-    private var quota: RateLimitSnapshot?
-
-    init(root: URL = Tool.codex.logDirectory,
+    init(root: URL = Tool.codex.logDirectory, cache: URL? = nil,
          sleepHistory: @escaping () -> SleepTimeline = { SleepHistory.shared.snapshot() }) {
-        scanners = [LogScanner(root: root),
-                    LogScanner(root: root.deletingLastPathComponent().appending(path: "archived_sessions"))]
+        scanners = [LogScanner(root: root, cache: cache?.appending(path: "sessions")),
+                    LogScanner(root: root.deletingLastPathComponent().appending(path: "archived_sessions"),
+                               cache: cache?.appending(path: "archived_sessions"))]
         self.sleepHistory = sleepHistory
     }
 
@@ -254,27 +280,19 @@ final class CodexReader {
 
     func refresh(now: Date = Date()) -> Reading {
         let currentSleeps = sleepHistory()
-        let scans = scanners.map { $0.prepare() }
-        if scans.contains(where: { $0.needsRebuild }) || currentSleeps != sleeps {
-            revision += 1
-            scanners.forEach { $0.reset() }
-            events.removeAll()
-            models.removeAll()
-            sessionIDs.removeAll()
-            totals.removeAll()
-            timers.removeAll()
-            timingQualities.removeAll()
-            quota = nil
-        }
+        var changed = currentSleeps != sleeps
         sleeps = currentSleeps
-        for (scanner, scan) in zip(scanners, scans) {
-            scanner.scan(scan) { file, line in
+        for scanner in scanners {
+            let changes = scanner.scan(resumable: { rollouts[$0] != nil }, fresh: { file in
+                rollouts[file] = Rollout()
+                return FileOutput()
+            }) { file, output, line in
                 if let reading = ResponseHeader.read(line) {
                     switch reading {
                     case .ignored: return
                     case .response(let header):
                         if let date = ISO8601.date(from: header.timestamp) {
-                            timers[file, default: RequestTimer()].observeResponse(header.kind, role: header.role, at: date)
+                            rollouts[file, default: Rollout()].timer.observeResponse(header.kind, role: header.role, at: date)
                             return
                         }
                     }
@@ -289,54 +307,70 @@ final class CodexReader {
                 let data = Data(bytes: base, count: line.count)
                 guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
                 else { return }
-                ingest(object, file: file)
+                if Self.ingest(object, file: file, rollout: &rollouts[file, default: Rollout()], into: &output) {
+                    changed = true
+                }
             }
+            changed = changed || changes.reset
         }
-        let previousCount = events.count
-        let cutoff = now.addingTimeInterval(-LogScanner.retention)
-        events = events.filter { $0.value.timestamp > cutoff }
-        if events.count != previousCount {
+        if changed {
+            let present = Set(scanners.flatMap(\.paths))
+            rollouts = rollouts.filter { present.contains($0.key) }
+            let current = Self.merge(scanners.flatMap(\.outputs), sleeps: currentSleeps)
+            if current.events != merged.events { revision += 1 }
+            merged = current
+        }
+        let cutoff = now.addingTimeInterval(-LogRetention.interval)
+        let events = merged.events.values.filter { $0.timestamp > cutoff }
+        if events.count != visibleCount {
+            visibleCount = events.count
             revision += 1
-            timingQualities = timingQualities.filter { events[$0.key] != nil }
         }
-        return Reading(events: Array(events.values), quota: quota)
+        return Reading(events: events, quota: merged.quota)
     }
 
-    private func ingest(_ object: [String: Any], file: String) {
+    /// Whether the line added usage or a quota reading.
+    private static func ingest(_ object: [String: Any], file: String, rollout: inout Rollout,
+                               into output: inout FileOutput) -> Bool {
         let payload = object["payload"] as? [String: Any] ?? [:]
         if let stamp = object["timestamp"] as? String, let date = ISO8601.date(from: stamp) {
-            timers[file, default: RequestTimer()].observe(object, payload: payload, at: date)
+            rollout.timer.observe(object, payload: payload, at: date)
         }
 
         if object["type"] as? String == "session_meta" {
             let id = (payload["session_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
                 ?? (payload["id"] as? String)
-            if let id, !id.isEmpty { sessionIDs[file] = id }
-            return
+            if let id, !id.isEmpty { rollout.sessionID = id }
+            return false
         }
 
         // Any line that names a model updates what later turns are attributed to.
         if let model = payload["model"] as? String, !model.isEmpty {
-            models[file] = model
+            rollout.model = model
         }
 
-        guard payload["type"] as? String == "token_count" else { return }
+        guard payload["type"] as? String == "token_count" else { return false }
 
         let stamp = (object["timestamp"] as? String) ?? ""
         let timestamp = ISO8601.date(from: stamp)
-        if let timestamp { noteQuota(payload["rate_limits"], at: timestamp) }
-        guard let info = payload["info"] as? [String: Any] else { return }
+        var added = false
+        if let timestamp, let quota = Self.quota(payload["rate_limits"], at: timestamp),
+           quota.updatedAt > output.quota?.updatedAt ?? .distantPast {
+            output.quota = quota
+            added = true
+        }
+        guard let info = payload["info"] as? [String: Any] else { return added }
 
         if let model = info["model"] as? String, !model.isEmpty {
-            models[file] = model
+            rollout.model = model
         }
-        let currentModel = models[file] ?? "unknown"
-        guard let timestamp else { return }
+        let currentModel = rollout.model ?? "unknown"
+        guard let timestamp else { return added }
 
         let total = info["total_token_usage"] as? [String: Int]
-        let previous = totals[file]
+        let previous = rollout.total
         let last: [String: Int]
-        if let total, total == previous { return }
+        if let total, total == previous { return added }
         if let reported = info["last_token_usage"] as? [String: Int] {
             last = reported
         } else if let total {
@@ -346,9 +380,9 @@ final class CodexReader {
                 result[item.key] = max(0, item.value - (previous?[item.key] ?? 0))
             }
         } else {
-            return
+            return added
         }
-        if let total { totals[file] = total }
+        if let total { rollout.total = total }
 
         let input = last["input_tokens"] ?? 0
         let cached = min(input, last["cached_input_tokens"] ?? 0)
@@ -362,38 +396,51 @@ final class CodexReader {
             counts.reportedTotal = reported
         }
 
-        guard counts.total > 0 else { return }
-        let timing = timers[file, default: RequestTimer()].finish(at: timestamp, counts: last, sleeps: sleeps)
+        guard counts.total > 0 else { return added }
+        let timing = rollout.timer.finish(at: timestamp, counts: last)
         let key = [
             String(Int64(timestamp.timeIntervalSince1970 * 1000)), currentModel,
             String(counts.input), String(counts.output), String(counts.cacheRead),
             String(counts.cacheWrite), String(last["reasoning_output_tokens"] ?? 0), String(counts.total),
         ].joined(separator: "|")
-        if var existing = events[key] {
-            guard let timing, existing.estimatedDuration == nil
-                || timing.quality.rawValue > (timingQualities[key]?.rawValue ?? -1) else { return }
-            timingQualities[key] = timing.quality
-            guard existing.estimatedDuration != timing.duration else { return }
-            existing.estimatedDuration = timing.duration
-            events[key] = existing
-            revision += 1
-            return
+        output.records.append(Record(key: key, timestamp: timestamp, model: currentModel, counts: counts,
+                                     sessionID: rollout.sessionID ?? file, timing: timing))
+        return true
+    }
+
+    /// The same turn can appear in several files; the copy with the best timing wins.
+    private static func merge(_ outputs: [FileOutput], sleeps: SleepTimeline)
+        -> (events: [String: UsageEvent], quota: RateLimitSnapshot?) {
+        var events: [String: UsageEvent] = [:]
+        var qualities: [String: TimingQuality] = [:]
+        var quota: RateLimitSnapshot?
+        for output in outputs {
+            if let latest = output.quota, latest.updatedAt > quota?.updatedAt ?? .distantPast { quota = latest }
+            for record in output.records {
+                let key = record.key
+                let timing = record.timing.flatMap { timing in
+                    sleeps.estimatedDuration(from: timing.start, to: timing.end).map { (duration: $0, quality: timing.quality) }
+                }
+                if var existing = events[key] {
+                    guard let timing, existing.estimatedDuration == nil
+                        || timing.quality.rawValue > (qualities[key]?.rawValue ?? -1) else { continue }
+                    qualities[key] = timing.quality
+                    existing.estimatedDuration = timing.duration
+                    events[key] = existing
+                    continue
+                }
+                qualities[key] = timing?.quality
+                events[key] = UsageEvent(timestamp: record.timestamp, model: record.model, counts: record.counts,
+                                         dedupeKey: key, sessionID: record.sessionID,
+                                         estimatedDuration: timing?.duration, source: .codex)
+            }
         }
-        revision += 1
-        timingQualities[key] = timing?.quality
-        events[key] = UsageEvent(timestamp: timestamp,
-                                 model: currentModel,
-                                 counts: counts,
-                                 dedupeKey: key,
-                                 sessionID: sessionIDs[file] ?? file,
-                                 estimatedDuration: timing?.duration, source: .codex)
+        return (events, quota)
     }
 
     /// A day or longer is weekly; shorter reported windows are five-hour quotas.
-    private func noteQuota(_ value: Any?, at timestamp: Date) {
-        guard let limits = value as? [String: Any] else { return }
-        if let existing = quota?.updatedAt, timestamp <= existing { return }
-
+    private static func quota(_ value: Any?, at timestamp: Date) -> RateLimitSnapshot? {
+        guard let limits = value as? [String: Any] else { return nil }
         var fiveHour: RateLimitWindow?
         var week: RateLimitWindow?
         for key in ["primary", "secondary"] {
@@ -407,11 +454,11 @@ final class CodexReader {
                 fiveHour = window
             }
         }
-        guard fiveHour != nil || week != nil else { return }
-        quota = RateLimitSnapshot(updatedAt: timestamp,
-                                  fiveHour: fiveHour,
-                                  sevenDay: week,
-                                  modelScoped: [])
+        guard fiveHour != nil || week != nil else { return nil }
+        return RateLimitSnapshot(updatedAt: timestamp,
+                                 fiveHour: fiveHour,
+                                 sevenDay: week,
+                                 modelScoped: [])
     }
 
     private static func quotaWindow(_ entry: [String: Any]) -> RateLimitWindow? {

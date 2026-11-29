@@ -47,7 +47,7 @@ final class AntigravityReader {
 
     /// Rereads only conversations whose database or write-ahead log changed.
     func refresh() -> [UsageEvent] {
-        let cutoff = Date().addingTimeInterval(-LogScanner.retention).timeIntervalSince1970
+        let cutoff = Date().addingTimeInterval(-LogRetention.interval).timeIntervalSince1970
         var seen: Set<String> = []
         var changed = false
         for root in roots {

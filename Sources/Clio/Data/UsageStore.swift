@@ -42,7 +42,12 @@ actor LogReaders {
         var antigravityAvailable = false
     }
 
-    init(claude: ClaudeCodeReader = ClaudeCodeReader(), codex: CodexReader = CodexReader(),
+    /// Parsed log files, kept so a relaunch only rereads what changed. Bump the
+    /// version when a reader's per-file output changes shape.
+    static let scanCache = AppPaths.support.appending(path: "scan-cache/v1")
+
+    init(claude: ClaudeCodeReader = ClaudeCodeReader(cache: LogReaders.scanCache.appending(path: "claude")),
+         codex: CodexReader = CodexReader(cache: LogReaders.scanCache.appending(path: "codex")),
          antigravity: AntigravityReader = AntigravityReader()) {
         self.claude = claude
         self.codex = codex
@@ -101,7 +106,7 @@ actor LogReaders {
         }
         if (parsed.codexAvailable && !parsed.codexEvents.isEmpty) || storedCodex?.days.isEmpty == false {
             let ledger = (reuseUsage ? storedCodex : nil) ?? UsageLedger.updated(storedCodex, events: parsed.codexEvents, history: [:],
-                                             now: now, retentionDays: Int(LogScanner.retention / 86400), calendar: calendar)
+                                             now: now, retentionDays: Int(LogRetention.interval / 86400), calendar: calendar)
             if ledger != storedCodex { ledger.save(for: .codex) }
             storedCodex = ledger
             var config = quota[.codex] ?? .init()
@@ -119,7 +124,7 @@ actor LogReaders {
         }
         if (parsed.antigravityAvailable && !parsed.antigravityEvents.isEmpty) || storedAntigravity?.days.isEmpty == false {
             let ledger = (reuseUsage ? storedAntigravity : nil) ?? UsageLedger.updated(storedAntigravity, events: parsed.antigravityEvents,
-                                             history: [:], now: now, retentionDays: Int(LogScanner.retention / 86400), calendar: calendar)
+                                             history: [:], now: now, retentionDays: Int(LogRetention.interval / 86400), calendar: calendar)
             if ledger != storedAntigravity { ledger.save(for: .antigravity) }
             storedAntigravity = ledger
             snapshots.append(DashboardBuilder.snapshot(tool: .antigravity,

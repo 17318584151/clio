@@ -117,7 +117,7 @@ enum UsageScope: String, CaseIterable {
 
 /// Token counts for one assistant response. Cache writes are split by TTL
 /// because the two tiers are priced differently (1.25x vs 2x base input).
-struct TokenCounts: Equatable {
+struct TokenCounts: Codable, Equatable {
     var input = 0
     var output = 0
     var cacheRead = 0
@@ -142,7 +142,7 @@ struct TokenCounts: Equatable {
 }
 
 /// One assistant response read from a session log.
-struct UsageEvent {
+struct UsageEvent: Equatable {
     let timestamp: Date
     let model: String
     let counts: TokenCounts
@@ -212,7 +212,7 @@ struct ActivitySummary {
 /// A rate-limit rejection recorded in the log. Claude Code only writes these
 /// when a request was actually turned away, so `resetsAt` is the one piece of
 /// real quota information available locally.
-struct QuotaRejection {
+struct QuotaRejection: Codable, Equatable {
     let timestamp: Date
     let resetsAt: Date
     let kind: String

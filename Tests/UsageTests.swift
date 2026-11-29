@@ -117,17 +117,18 @@ enum UsageTests {
         testSleepTimeline()
         testSleepHistoryCache()
         try testReaderSleepTiming()
+        try testReaderCache()
         testSpeedAggregation()
         testModelOutputSpeed()
         testOutputSpeedFormatting()
         try testCodexLargeResponseHeaders()
-        try testPreparedLogScans()
+        try testIncrementalLogScans()
         try testBufferedLogLines()
         guard failures == 0 else {
             print("\(failures) assertions failed")
             exit(1)
         }
-        print("41 usage regression scenarios passed")
+        print("42 usage regression scenarios passed")
     }
 
     private static func record(_ type: String, at seconds: Double, payload: [String: Any]) throws -> String {
@@ -668,6 +669,61 @@ enum UsageTests {
             "Claude subtracts the same sleep history without moving the event")
     }
 
+    /// A relaunch answers from cached file outputs; sleep is still subtracted afresh.
+    private static func testReaderCache() throws {
+        let anchor = Date(timeIntervalSince1970: floor(now.timeIntervalSince1970))
+        let corrected = SleepTimeline([
+            DateInterval(start: anchor.addingTimeInterval(-90), end: anchor.addingTimeInterval(-20))
+        ])
+        let base = try directories("reader-cache")
+        let cache = base.appending(path: "cache")
+        let sessions = base.appending(path: "sessions")
+        let file = try log(base, "request", lines: [
+            record("turn_context", at: -100, payload: ["model": "gpt-priced"]),
+            record("response_item", at: -10, payload: ["type": "message", "role": "assistant"]),
+            usage(-10, output: 600, total: 1600),
+        ])
+        let initial = CodexReader(root: sessions, cache: cache.appending(path: "codex"),
+                                  sleepHistory: { SleepTimeline() }).refresh(now: now).events
+        // Unreadable logs show that the relaunched reader answers from its cache.
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let codex = CodexReader(root: sessions, cache: cache.appending(path: "codex"), sleepHistory: { corrected })
+        let restored = codex.refresh(now: now).events
+        expect(
+            restored.count == 1 && restored.first?.dedupeKey == initial.first?.dedupeKey
+                && restored.first?.estimatedDuration == 20,
+            "a relaunched Codex reader restores cached usage and applies current sleep history")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        try append(try usage(-5, output: 700, total: 3300), to: file)
+        expect(codex.refresh(now: now).events.count == 2,
+               "a cached file that grows after a relaunch is reread without duplicating usage")
+
+        let claudeRoot = base.appending(path: "claude")
+        try FileManager.default.createDirectory(at: claudeRoot, withIntermediateDirectories: true)
+        let formatter = ISO8601DateFormatter()
+        let user: [String: Any] = [
+            "type": "user", "uuid": "u", "timestamp": formatter.string(from: anchor.addingTimeInterval(-100)),
+        ]
+        let response: [String: Any] = [
+            "type": "assistant", "uuid": "a", "parentUuid": "u",
+            "timestamp": formatter.string(from: anchor.addingTimeInterval(-10)),
+            "message": [
+                "id": "m", "model": "claude", "stop_reason": "end_turn",
+                "usage": ["input_tokens": 10, "output_tokens": 600],
+            ],
+        ]
+        let claudeFile = claudeRoot.appending(path: "request.jsonl")
+        try (JSONSerialization.data(withJSONObject: user) + Data([10])
+            + JSONSerialization.data(withJSONObject: response) + Data([10])).write(to: claudeFile)
+        _ = ClaudeCodeReader(root: claudeRoot, cache: cache.appending(path: "claude"),
+                             sleepHistory: { SleepTimeline() }).refresh()
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: claudeFile.path)
+        let claude = ClaudeCodeReader(root: claudeRoot, cache: cache.appending(path: "claude"), sleepHistory: { corrected })
+        expect(claude.refresh().events.first?.estimatedDuration == 20,
+               "a relaunched Claude reader restores cached parent-chain timing")
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: claudeFile.path)
+    }
+
     private static func testSpeedAggregation() {
         expect(
             ISO8601.date(from: "2026-10-15T12:34:56.789Z") == ISO8601.date(from: "2026-10-15T20:34:56.789+08:00"),
@@ -876,39 +932,43 @@ enum UsageTests {
         }
     }
 
-    private static func testPreparedLogScans() throws {
-        let base = try directories("prepared-scans").appending(path: "sessions")
-        let file = base.appending(path: "events.jsonl")
+    private static func testIncrementalLogScans() throws {
+        let base = try directories("incremental-scans")
+        let logs = base.appending(path: "sessions")
+        let cache = base.appending(path: "cache")
+        let file = logs.appending(path: "events.jsonl")
         try Data("first\npar".utf8).write(to: file)
-        let scanner = LogScanner(root: base)
-        var lines: [String] = []
-        let first = scanner.prepare()
-        expect(!first.needsRebuild, "a new scanner needs no rebuild")
-        expect(
-            scanner.scan(first) { _, line in lines.append(String(decoding: line, as: UTF8.self)) } == 1
-                && lines == ["first"], "prepared scans consume only complete lines")
-        let unchanged = scanner.prepare()
-        expect(
-            !unchanged.needsRebuild && scanner.scan(unchanged) { _, _ in } == 0,
-            "unchanged files skip content reads")
+        let scanner = LogScanner<[String]>(root: logs, cache: cache)
+        let first = scanLines(scanner)
+        expect(first.read == 1 && first.reset && scanner.outputs == [["first"]], "scans consume only complete lines")
+        expect(scanLines(scanner).read == 0, "unchanged files skip content reads")
         try append("tial", to: file)
-        lines.removeAll()
-        let appended = scanner.prepare()
-        expect(!appended.needsRebuild, "appending to a file preserves incremental state")
-        scanner.scan(appended) { _, line in lines.append(String(decoding: line, as: UTF8.self)) }
-        expect(lines == ["partial"], "incremental reads retain a previously incomplete suffix")
+        let appended = scanLines(scanner)
+        expect(!appended.reset && scanner.outputs == [["first", "partial"]],
+               "appends resume after the last complete line")
+
+        let relaunched = LogScanner<[String]>(root: logs, cache: cache)
+        expect(scanLines(relaunched).read == 0 && relaunched.outputs == [["first", "partial"]],
+               "a relaunch reuses the cached output of unchanged files")
+        try append("more", to: file)
+        let restarted = scanLines(relaunched, resumable: false)
+        expect(restarted.reset && relaunched.outputs == [["first", "partial", "more"]],
+               "a file whose parser state is gone is read from the start")
+
         try Data("replacement\nextra\n".utf8).write(to: file, options: .atomic)
-        let replaced = scanner.prepare()
-        expect(replaced.needsRebuild, "atomic replacement invalidates a prepared scan")
-        scanner.reset()
-        lines.removeAll()
-        scanner.scan(replaced) { _, line in lines.append(String(decoding: line, as: UTF8.self)) }
-        expect(lines == ["replacement", "extra"], "the same metadata snapshot replays a replacement after reset")
+        expect(scanLines(scanner).reset && scanner.outputs == [["replacement", "extra"]],
+               "atomic replacement rereads the file")
         try FileManager.default.removeItem(at: file)
-        let deleted = scanner.prepare()
-        expect(deleted.needsRebuild, "deleted files remain detectable in the single metadata walk")
-        scanner.reset()
-        expect(scanner.scan(deleted) { _, _ in } == 0, "deleted files cannot replay stale content")
+        expect(scanLines(scanner).reset && scanner.outputs.isEmpty, "deleted files drop their output")
+        expect((try? FileManager.default.contentsOfDirectory(atPath: cache.path))?.isEmpty == true,
+               "deleted files leave no cached output")
+    }
+
+    @discardableResult
+    private static func scanLines(_ scanner: LogScanner<[String]>, resumable: Bool = true) -> LogScanner<[String]>.Changes {
+        scanner.scan(resumable: { _ in resumable }, fresh: { _ in [] }) { _, lines, line in
+            lines.append(String(decoding: line, as: UTF8.self))
+        }
     }
 
     private static func testBufferedLogLines() throws {
@@ -919,23 +979,17 @@ enum UsageTests {
         let second = Data(String(repeating: "中🧪", count: 150_000).utf8)
         let tail = Data(repeating: 0x62, count: 256 * 1024 + 11)
         try (first + Data([10, 10]) + second + Data([10]) + tail).write(to: file)
-        let scanner = LogScanner(root: logs)
-        let prepared = scanner.prepare()
-        let hidden = base.appending(path: "temporarily-unavailable")
-        try FileManager.default.moveItem(at: file, to: hidden)
-        var lines: [Data] = []
-        scanner.scan(prepared) { _, line in lines.append(Data(line)) }
-        expect(lines.isEmpty, "a temporarily unavailable file emits no partial records")
-        try FileManager.default.moveItem(at: hidden, to: file)
-        let restored = scanner.prepare()
-        expect(!restored.needsRebuild, "restoring the same file retains metadata and incremental state")
-        scanner.scan(restored) { _, line in lines.append(Data(line)) }
-        expect(lines == [first, second], "reads retry and preserve UTF-8 lines across several buffer boundaries")
+        let scanner = LogScanner<[Data]>(root: logs)
+        func scan() -> LogScanner<[Data]>.Changes {
+            scanner.scan(fresh: { _ in [] }) { _, lines, line in lines.append(Data(line)) }
+        }
+        scan()
+        expect(scanner.outputs == [[first, second]], "UTF-8 lines are preserved across several buffer boundaries")
         try append("尾", to: file)
-        lines.removeAll()
-        scanner.scan { _, line in lines.append(Data(line)) }
-        expect(lines == [tail + Data("尾".utf8)], "a large incomplete trailing line is resumed exactly once")
-        expect(scanner.scan { _, _ in } == 0, "unchanged buffered logs do not read file contents again")
+        scan()
+        expect(scanner.outputs == [[first, second, tail + Data("尾".utf8)]],
+               "a large incomplete trailing line is resumed exactly once")
+        expect(scan().read == 0, "unchanged buffered logs do not read file contents again")
     }
 
     private static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
@@ -1034,9 +1088,10 @@ enum UsageTests {
             "compressed logs retain model and cache breakdown")
         expect(initial.first?.sessionID == "compressed-thread", "compressed session metadata is read")
         expect(reader.refresh(now: fixtureNow).events.count == 1, "unchanged archives are not counted twice")
-        let scanner = LogScanner(root: base.appending(path: "sessions"))
+        let scanner = LogScanner<Int>(root: base.appending(path: "sessions"))
         expect(
-            scanner.scan { _, _ in } == 1 && scanner.scan { _, _ in } == 0,
+            scanner.scan(fresh: { _ in 0 }) { _, _, _ in }.read == 1
+                && scanner.scan(fresh: { _ in 0 }) { _, _, _ in }.read == 0,
             "unchanged compressed files are not decompressed again")
 
         let handle = try FileHandle(forWritingTo: file)

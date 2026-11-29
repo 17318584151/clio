@@ -40,115 +40,159 @@ enum ByteSearch {
     }
 }
 
-/// Incremental reader over `.jsonl` logs and `.jsonl.zst` archives.
+/// How far back session logs are read. Records older than this are never
+/// displayed (the heatmap covers 22 weeks), so files untouched for longer are
+/// skipped entirely.
+enum LogRetention {
+    static let interval: TimeInterval = 180 * 86400
+}
+
+/// Incremental reader over `.jsonl` logs and `.jsonl.zst` archives that keeps
+/// what each file parsed to.
 ///
-/// A full re-read of every session log is ~1 GiB on an active machine, so each
-/// file is remembered by size and modification date and only the bytes appended
-/// since the last pass are handed to the parser. A file that shrank was rotated
-/// or rewritten and is read from the start again.
-final class LogScanner {
-    struct FileState {
+/// A full re-read of every session log is ~2 GiB on an active machine, so each
+/// file is remembered by size, modification date and identity together with
+/// its parsed output. While the parser still holds a file's state, only the
+/// bytes appended since the last pass are handed to it; a file that is new,
+/// rewritten, recompressed or first seen since launch is read from the start
+/// into a fresh output. With a cache directory the outputs survive a relaunch,
+/// so only files that changed meanwhile are read again.
+final class LogScanner<Output: Codable> {
+    struct FileState: Codable, Equatable {
         var size: Int
         var modified: Date
+        var identity: UInt64?
+    }
+
+    struct Changes {
+        /// Files whose content was read.
+        var read = 0
+        /// Whether a file was read from the start or disappeared, replacing outputs wholesale.
+        var reset = false
+    }
+
+    private struct Entry: Codable {
+        let path: String
+        var state: FileState
         var offset: Int
-        var identity: AnyHashable?
         var needsRetry = false
+        var output: Output
     }
-
-    struct Scan {
-        fileprivate let files: [(path: String, state: FileState)]
-        let needsRebuild: Bool
-    }
-
-    /// Records older than this are never displayed (the heatmap covers 22
-    /// weeks), so files untouched for longer are skipped entirely.
-    static let retention: TimeInterval = 180 * 86400
 
     private let root: URL
-    private var states: [String: FileState] = [:]
+    private let cache: URL?
+    /// Loaded on the first scan, which runs off the main thread.
+    private lazy var entries: [String: Entry] = loadCache()
+    /// Files in the order they were first seen, as of the last scan.
+    private(set) var paths: [String] = []
 
-    init(root: URL) {
+    init(root: URL, cache: URL? = nil) {
         self.root = root
+        self.cache = cache
     }
 
     var rootExists: Bool {
         FileManager.default.fileExists(atPath: root.path)
     }
 
-    func reset() {
-        states.removeAll()
+    /// Parsed outputs, in the order of `paths`.
+    var outputs: [Output] {
+        paths.compactMap { entries[$0]?.output }
     }
 
-    /// One metadata walk serves both rebuild detection and incremental reading.
-    /// Readers prepare every root before resetting their shared deduplication state.
-    func prepare() -> Scan {
-        var files: [(path: String, state: FileState)] = []
-        var seen: Set<String> = []
-        var needsRebuild = false
-        let cutoff = Date().addingTimeInterval(-Self.retention)
-        if let enumerator = FileManager.default.enumerator(
-            at: root,
-            includingPropertiesForKeys: [
-                .fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey,
-            ],
-            options: [.skipsHiddenFiles]
-        ) {
-            for case let url as URL in enumerator {
-                guard url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl.zst") else {
-                    continue
-                }
-                guard
-                    let values = try? url.resourceValues(forKeys: [
-                        .fileSizeKey, .contentModificationDateKey, .fileResourceIdentifierKey,
-                    ]),
-                    let size = values.fileSize,
-                    let modified = values.contentModificationDate,
-                    modified > cutoff
-                else { continue }
-
-                let key = url.path
-                let state = FileState(
-                    size: size, modified: modified, offset: 0,
-                    identity: values.fileResourceIdentifier as? AnyHashable)
-                files.append((key, state))
-                seen.insert(key)
-                if let previous = states[key] {
-                    needsRebuild =
-                        needsRebuild || size < previous.size
-                        || (size == previous.size && modified != previous.modified)
-                        || state.identity != previous.identity
-                        || (key.hasSuffix(".jsonl.zst") && (size != previous.size || modified != previous.modified))
-                }
-            }
-        }
-        needsRebuild = needsRebuild || states.keys.contains { !seen.contains($0) }
-        return Scan(files: files, needsRebuild: needsRebuild)
-    }
-
-    /// Emit complete appended lines. Raw buffers live only for the callback.
-    /// Returns the number of files with new content.
+    /// Reads what changed since the last scan. `resumable` tells whether the
+    /// parser still holds a file's state; `fresh` starts a file over.
     @discardableResult
-    func scan(_ prepared: Scan? = nil, handle: (String, UnsafeRawBufferPointer) -> Void) -> Int {
-        let prepared = prepared ?? prepare()
-        var touched = 0
-        for (key, current) in prepared.files {
-            let previous = states[key]
-            if let previous, previous.size == current.size, previous.modified == current.modified,
-                !previous.needsRetry
-            {
-                continue
-            }
-            let start = previous.map { current.size < $0.size ? 0 : $0.offset } ?? 0
-            var state = current
-            let reading = autoreleasepool {
-                read(URL(fileURLWithPath: key), from: start) { handle(key, $0) }
-            }
-            state.offset = reading.offset
-            state.needsRetry = reading.needsRetry
-            states[key] = state
-            touched += 1
+    func scan(resumable: (String) -> Bool = { _ in true },
+              fresh: (String) -> Output,
+              handle: (String, inout Output, UnsafeRawBufferPointer) -> Void) -> Changes {
+        var changes = Changes()
+        let files = currentFiles()
+        let seen = Set(files.map(\.path))
+        for path in entries.keys where !seen.contains(path) {
+            entries[path] = nil
+            removeCached(path)
+            changes.reset = true
         }
-        return touched
+        // Files keep the position they were first seen in, so a later copy never displaces an earlier one.
+        let known = Set(paths)
+        paths = paths.filter(seen.contains) + files.map(\.path).filter { !known.contains($0) }
+        for (path, current) in files {
+            let previous = entries[path]
+            if let previous, previous.state == current, !previous.needsRetry { continue }
+            var entry: Entry
+            if let previous, previous.state.identity == current.identity, !path.hasSuffix(".zst"),
+               current.size > previous.state.size || current == previous.state, resumable(path) {
+                entry = previous
+                entry.state = current
+            } else {
+                entry = Entry(path: path, state: current, offset: 0, output: fresh(path))
+                changes.reset = true
+            }
+            let reading = autoreleasepool {
+                read(URL(fileURLWithPath: path), from: entry.offset) { handle(path, &entry.output, $0) }
+            }
+            entry.offset = reading.offset
+            entry.needsRetry = reading.needsRetry
+            entries[path] = entry
+            save(entry)
+            changes.read += 1
+        }
+        return changes
+    }
+
+    private func currentFiles() -> [(path: String, state: FileState)] {
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey, .fileIdentifierKey]
+        guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys,
+                                                              options: [.skipsHiddenFiles]) else { return [] }
+        let cutoff = Date().addingTimeInterval(-LogRetention.interval)
+        var files: [(path: String, state: FileState)] = []
+        for case let url as URL in enumerator {
+            guard url.pathExtension == "jsonl" || url.lastPathComponent.hasSuffix(".jsonl.zst"),
+                  let values = try? url.resourceValues(forKeys: Set(keys)),
+                  let size = values.fileSize,
+                  let modified = values.contentModificationDate,
+                  modified > cutoff
+            else { continue }
+            files.append((url.path, FileState(size: size, modified: modified, identity: values.fileIdentifier)))
+        }
+        return files
+    }
+
+    // MARK: Cache
+
+    private func loadCache() -> [String: Entry] {
+        guard let cache,
+              let files = try? FileManager.default.contentsOfDirectory(at: cache, includingPropertiesForKeys: nil)
+        else { return [:] }
+        let decoder = JSONDecoder()
+        var entries: [String: Entry] = [:]
+        for file in files where file.pathExtension == "json" {
+            // An entry that no longer decodes is simply read again.
+            guard let data = try? Data(contentsOf: file),
+                  let entry = try? decoder.decode(Entry.self, from: data) else { continue }
+            entries[entry.path] = entry
+        }
+        return entries
+    }
+
+    private func save(_ entry: Entry) {
+        guard let url = cacheURL(entry.path), let data = try? JSONEncoder().encode(entry) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    private func removeCached(_ path: String) {
+        guard let url = cacheURL(path) else { return }
+        try? FileManager.default.removeItem(at: url)
+    }
+
+    /// FNV-1a of the path; the entry records its path, so a collision only costs a reread.
+    private func cacheURL(_ path: String) -> URL? {
+        guard let cache else { return nil }
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in path.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+        return cache.appending(path: String(format: "%016llx.json", hash))
     }
 
     private struct Reading {
