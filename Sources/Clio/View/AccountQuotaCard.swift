@@ -231,7 +231,7 @@ private struct AccountQuotaRow: View {
         let color = theme.quotaColor(used, base: base)
         return VStack(alignment: .trailing, spacing: 4) {
             Text(used.map(Format.percent) ?? "—")
-                .font(.system(size: 14, weight: .semibold)).monospacedDigit()
+                .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 // Colour stays on the bar; the figure takes it only as a warning.
                 .foregroundStyle(used == nil ? theme.textTertiary : (used ?? 0) >= 0.6 ? color : theme.textPrimary)
                 .frame(height: 15)
