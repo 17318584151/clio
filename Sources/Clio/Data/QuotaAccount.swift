@@ -129,3 +129,19 @@ struct AccountQuota: Identifiable {
                             status: result == nil ? "查询失败" : "已查询")
     }
 }
+
+/// A monthly plan renews on the day it began, or on a shorter month's last day.
+enum Subscription {
+    static func nextRenewal(start: Date, after now: Date, calendar: Calendar = .current) -> Date {
+        let start = calendar.startOfDay(for: start)
+        let today = calendar.startOfDay(for: now)
+        var months = max(1, calendar.dateComponents([.month], from: start, to: today).month ?? 0)
+        // Counting from the start each time keeps a 31st from drifting to the 28th.
+        while let date = calendar.date(byAdding: .month, value: months, to: start), date < today { months += 1 }
+        return calendar.date(byAdding: .month, value: months, to: start)!
+    }
+
+    static func daysLeft(until renewal: Date, now: Date, calendar: Calendar = .current) -> Int {
+        calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: renewal).day ?? 0
+    }
+}

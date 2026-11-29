@@ -197,6 +197,19 @@ enum AccountQuotaTests {
         let unreported = QuotaAccount.read(directory: managed, home: home)!
         precondition(AccountQuota.cached(unreported, support: home.appending(path: "empty")).status == "尚未推送",
                      "a Claude account with neither cache nor push waits for its status line")
-        print("Account quota checks passed: discovery, grouping, ownership, status-line pushes and window expiry")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        func day(_ y: Int, _ m: Int, _ d: Int) -> Date { calendar.date(from: DateComponents(year: y, month: m, day: d))! }
+        precondition(Subscription.nextRenewal(start: day(2026, 1, 31), after: day(2026, 2, 10), calendar: calendar) == day(2026, 2, 28),
+                     "a plan begun on the 31st renews on a shorter month's last day")
+        precondition(Subscription.nextRenewal(start: day(2026, 1, 31), after: day(2026, 3, 1), calendar: calendar) == day(2026, 3, 31),
+                     "renewals count from the start day, so they do not drift")
+        precondition(Subscription.nextRenewal(start: day(2026, 10, 15), after: day(2026, 11, 15), calendar: calendar) == day(2026, 11, 15),
+                     "the renewal day itself is still the current period")
+        precondition(Subscription.nextRenewal(start: day(2026, 11, 29), after: day(2026, 11, 29), calendar: calendar) == day(2026, 12, 29),
+                     "a plan begun today runs a full month")
+        precondition(Subscription.daysLeft(until: day(2026, 12, 15), now: day(2026, 11, 29).addingTimeInterval(20 * 3600),
+                                           calendar: calendar) == 16)
+        print("Account quota checks passed: discovery, grouping, ownership, status-line pushes, window expiry and renewals")
     }
 }

@@ -95,6 +95,11 @@ enum Format {
         return f
     }()
 
+    /// "2026年12月15日" — a calendar day without a time.
+    static func day(_ date: Date) -> String {
+        date.formatted(.dateTime.locale(Locale(identifier: "zh_Hans_CN")).year().month().day())
+    }
+
     static func money(_ value: Double?) -> String {
         guard let value else { return "—" }
         return value >= 100

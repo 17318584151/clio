@@ -87,6 +87,10 @@ final class Preferences: ObservableObject {
 
     /// Overrides the plan label read from Claude Code's own config.
     @Published var planName: [String: String] { didSet { defaults.set(planName, forKey: "planName") } }
+    /// The day each Claude account's monthly plan began, keyed by account id.
+    @Published var subscriptionStarts: [String: Date] {
+        didSet { defaults.set(subscriptionStarts, forKey: "subscriptionStarts") }
+    }
 
     @Published var launchAtLogin: Bool {
         didSet {
@@ -125,6 +129,7 @@ final class Preferences: ObservableObject {
         autoCheckUpdates = defaults.bool(forKey: "autoCheckUpdates")
         autoInstallUpdates = defaults.bool(forKey: "autoInstallUpdates")
         planName = defaults.dictionary(forKey: "planName") as? [String: String] ?? [:]
+        subscriptionStarts = defaults.dictionary(forKey: "subscriptionStarts") as? [String: Date] ?? [:]
         launchAtLogin = SMAppService.mainApp.status == .enabled
     }
 

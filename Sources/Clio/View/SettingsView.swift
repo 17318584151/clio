@@ -139,6 +139,9 @@ struct SettingsContent: View {
             section("账号额度") {
                 ForEach(store.accountQuotas) { reading in
                     row(reading.account.tool.displayName, detail: reading.account.name) {
+                        if reading.account.tool == .claudeCode {
+                            subscriptionControl(for: reading.account)
+                        }
                         if reading.account.tool != .codex {
                             statusLineButton(for: reading.account)
                         }
@@ -307,6 +310,27 @@ struct SettingsContent: View {
         .disabled(state == .unavailable)
         .help(state == .unavailable ? "无法读取 \(account.tool.displayName) 配置"
               : "保留原有状态栏，在 \(account.tool.displayName) 更新状态栏时同步额度")
+    }
+
+    /// Unset until chosen, so an account without a known plan shows no expiry.
+    @ViewBuilder
+    private func subscriptionControl(for account: QuotaAccount) -> some View {
+        if prefs.subscriptionStarts[account.id] != nil {
+            DatePicker("", selection: Binding(get: { prefs.subscriptionStarts[account.id] ?? Date() },
+                                              set: { prefs.subscriptionStarts[account.id] = $0 }),
+                       in: ...Date(), displayedComponents: .date)
+                .labelsHidden()
+                .datePickerStyle(.field)
+                .controlSize(.small)
+                .fixedSize()
+                .help("订阅开始日，按月推算下次到期")
+            Button("清除") { prefs.subscriptionStarts[account.id] = nil }
+                .controlSize(.small)
+        } else {
+            Button("设置订阅日") { prefs.subscriptionStarts[account.id] = Calendar.current.startOfDay(for: Date()) }
+                .controlSize(.small)
+                .help("填写订阅开始日后，额度卡片会显示距到期还有几天")
+        }
     }
 
     private var codexHelperOption: some View {

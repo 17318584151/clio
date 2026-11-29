@@ -4,6 +4,7 @@ struct AccountQuotaCard: View {
     let accounts: [AccountQuota]
     let queryingAccountIDs: Set<String>
     let orca: OrcaAccounts?
+    var subscriptionStarts: [String: Date] = [:]
     var switchingAccountID: String? = nil
     var switchErrors: [String: String] = [:]
     var onSwitch: (QuotaAccount) -> Void = { _ in }
@@ -19,6 +20,7 @@ struct AccountQuotaCard: View {
                         let isActive = orca?.active.contains(reading.id) == true
                         AccountQuotaRow(reading: reading, isQuerying: queryingAccountIDs.contains(reading.id),
                                         isOrca: isActive,
+                                        subscriptionStart: subscriptionStarts[reading.id],
                                         canSwitch: !isActive && orca?.targets[reading.id] != nil,
                                         isSwitching: switchingAccountID == reading.id,
                                         switchError: switchErrors[reading.id]) { onSwitch(reading.account) }
@@ -37,6 +39,7 @@ private struct AccountQuotaRow: View {
     let reading: AccountQuota
     let isQuerying: Bool
     let isOrca: Bool
+    let subscriptionStart: Date?
     let canSwitch: Bool
     let isSwitching: Bool
     let switchError: String?
@@ -53,6 +56,11 @@ private struct AccountQuotaRow: View {
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1).truncationMode(.middle)
                 if isOrca { tag("Orca", color: theme.accent) }
+                if let renewal {
+                    let days = Subscription.daysLeft(until: renewal, now: Date())
+                    tag(days == 0 ? "今天到期" : "\(days) 天后到期",
+                        color: days <= 3 ? theme.danger : theme.textSecondary)
+                }
                 Spacer(minLength: 6)
                 trailing
             }
@@ -101,6 +109,10 @@ private struct AccountQuotaRow: View {
         }
     }
 
+    private var renewal: Date? {
+        subscriptionStart.map { Subscription.nextRenewal(start: $0, after: Date()) }
+    }
+
     private func tag(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.system(size: 9, weight: .semibold))
@@ -114,6 +126,9 @@ private struct AccountQuotaRow: View {
     private var details: String {
         var lines = [reading.account.tool.displayName, reading.account.name, reading.status]
         if isOrca { lines.append("Orca 当前使用此账号启动 \(reading.account.tool.displayName)") }
+        if let subscriptionStart, let renewal {
+            lines.append("订阅于 \(Format.day(subscriptionStart))，本期到 \(Format.day(renewal))")
+        }
         if let switchError { lines.append("切换失败：\(switchError)") }
         if let quota = reading.quota { lines.append("数据获取于 \(Format.stamp(quota.updatedAt))") }
         else if reading.account.tool != .codex {
