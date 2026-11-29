@@ -56,11 +56,7 @@ private struct AccountQuotaRow: View {
                     .font(.system(size: 11, weight: .medium))
                     .lineLimit(1).truncationMode(.middle)
                 if isOrca { tag("Orca", color: theme.accent) }
-                if let renewal {
-                    let days = Subscription.daysLeft(until: renewal, now: Date())
-                    tag(days == 0 ? "今天到期" : "\(days) 天后到期",
-                        color: days <= 3 ? theme.danger : theme.textSecondary)
-                }
+                if let renewal { renewalBadge(days: Subscription.daysLeft(until: renewal, now: Date())) }
                 Spacer(minLength: 6)
                 trailing
             }
@@ -113,6 +109,21 @@ private struct AccountQuotaRow: View {
         subscriptionStart.map { Subscription.nextRenewal(start: $0, after: Date()) }
     }
 
+    /// Days until the plan renews; it warms up as the day nears.
+    private func renewalBadge(days: Int) -> some View {
+        let color = days <= 3 ? theme.danger : days <= 7 ? theme.warning : theme.textPrimary
+        return HStack(spacing: 2) {
+            Image(systemName: "calendar").font(.system(size: 8, weight: .semibold))
+            Text(days == 0 ? "今天" : "\(days)天").monospacedDigit()
+        }
+        .font(.system(size: 9, weight: .semibold))
+        .foregroundStyle(color)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 1)
+        .background(color.opacity(days <= 7 ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .fixedSize()
+    }
+
     private func tag(_ text: String, color: Color) -> some View {
         Text(text)
             .font(.system(size: 9, weight: .semibold))
@@ -127,7 +138,7 @@ private struct AccountQuotaRow: View {
         var lines = [reading.account.tool.displayName, reading.account.name, reading.status]
         if isOrca { lines.append("Orca 当前使用此账号启动 \(reading.account.tool.displayName)") }
         if let subscriptionStart, let renewal {
-            lines.append("订阅于 \(Format.day(subscriptionStart))，本期到 \(Format.day(renewal))")
+            lines.append("开通于 \(Format.day(subscriptionStart))，\(Format.day(renewal)) 到期")
         }
         if let switchError { lines.append("切换失败：\(switchError)") }
         if let quota = reading.quota { lines.append("数据获取于 \(Format.stamp(quota.updatedAt))") }
