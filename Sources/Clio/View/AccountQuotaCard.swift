@@ -231,12 +231,6 @@ private struct AccountQuotaRow: View {
         window == \.fiveHour ? DashboardBuilder.fiveHours : 7 * 86400
     }
 
-    /// The window's span already behind it, 0–1.
-    private func elapsed(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> Double? {
-        guard let reset = reading.resetDate(window), reset > Date() else { return nil }
-        return min(1, max(0, 1 - reset.timeIntervalSinceNow / Self.length(window)))
-    }
-
     /// Time until the pace so far spends the allowance, when that comes well
     /// before the reset; running slightly ahead of time is not worth an alarm.
     private func exhaustion(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> TimeInterval? {
@@ -248,13 +242,12 @@ private struct AccountQuotaRow: View {
         return projected
     }
 
-    /// One window's column: the used share, its bar marked with the time gone,
-    /// and the time left until it resets — or until it runs out, if that is sooner.
+    /// One window's column: the used share, its bar, and the time left until it
+    /// resets — or until it runs out, if that is well before.
     private func meter(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>, color base: Color) -> some View {
         let reset = reading.resetDate(window)
         let used = reading.fraction(window)
         let color = theme.quotaColor(used, base: base)
-        let elapsed = elapsed(window)
         let exhaustion = exhaustion(window)
         return VStack(alignment: .trailing, spacing: 4) {
             Text(used.map(Format.percent) ?? "—")
@@ -268,15 +261,6 @@ private struct AccountQuotaRow: View {
                         Capsule()
                             .fill(color)
                             .frame(width: used.map { max(3, geometry.size.width * $0) } ?? 0)
-                    }
-                    // How far through the window it is: a bar past this mark is spending ahead of time.
-                    .overlay(alignment: .leading) {
-                        if let elapsed, used != nil {
-                            Capsule()
-                                .fill(theme.textPrimary.opacity(0.55))
-                                .frame(width: 1.5, height: 7)
-                                .offset(x: min(geometry.size.width - 1.5, geometry.size.width * elapsed))
-                        }
                     }
             }
             .frame(height: 3)
