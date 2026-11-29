@@ -50,6 +50,18 @@ struct UsageCard: View {
         return Array(buckets[start..<min(buckets.count, max(end, start + minimum))])
     }
 
+    /// The trend weighs the period so far against the one before, cut at the same point.
+    static func comparedPeriod(_ granularity: Granularity) -> String {
+        switch granularity {
+        case .day: return "昨日同一时刻"
+        case .week: return "上周同一时刻"
+        case .month: return "上月同一时刻"
+        case .recentWeek: return "前 7 天同一时刻"
+        case .recentMonth: return "前 30 天同一时刻"
+        case .custom: return ""
+        }
+    }
+
     /// Of the input that could have been served from cache, the share that was.
     static func cacheHitRate(_ counts: TokenCounts) -> String {
         let considered = counts.cacheRead + counts.input + counts.cacheWrite
@@ -119,6 +131,10 @@ struct UsageCard: View {
                 if granularity != .custom {
                     TrendBadge(change: usage.tokenTrend(granularity))
                         .opacity(isTrendShown ? 1 : 0)
+                        .hoverTip(isEnabled: true, alignment: .topLeading) {
+                            TipTable(title: "对比\(Self.comparedPeriod(granularity))",
+                                     total: Format.compact(usage.previousTotals[granularity] ?? 0))
+                        }
                 }
                 // The spend group sits against the right edge, as drawn. The
                 // caption keeps to that edge too, so a counting figure beneath

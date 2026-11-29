@@ -68,9 +68,8 @@ enum DashboardBuilder {
             totals[granularity] = selected.counts
             costs[granularity] = selected.cost
             if selected.hasUnpricedUsage { partialCosts.insert(granularity) }
-            previousTotals[granularity] = ledger?.tokens(in: previous, calendar: calendar) ?? sorted
-                .filter { previous.contains($0.timestamp) }
-                .reduce(0) { $0 + $1.counts.total }
+            previousTotals[granularity] = tokens(sorted, ledger: ledger, in: previous,
+                                                 through: now.timeIntervalSince(current.lowerBound), calendar: calendar)
             buckets[granularity] = selected.buckets
             models[granularity] = selected.models
             speeds[granularity] = selected.speed
@@ -87,6 +86,27 @@ enum DashboardBuilder {
                             unavailableDetails: unavailableDetails,
                             rangeSource: UsageRangeSource(tool: tool, events: sorted, prices: prices, ledger: ledger),
                             outputSpeeds: speeds, partialCosts: partialCosts)
+    }
+
+    /// Tokens in `range` up to the same point its period has reached, so a
+    /// period still under way is weighed against as much of the one before.
+    /// Whole days come from the ledger; the day the cut falls in comes from its
+    /// logs, or — once those are gone — from its total in proportion to the time.
+    static func tokens(_ sorted: [UsageEvent], ledger: UsageLedger?, in range: Range<Date>,
+                       through elapsed: TimeInterval, calendar: Calendar) -> Int {
+        let cut = min(range.upperBound, range.lowerBound.addingTimeInterval(max(0, elapsed)))
+        func logged(_ span: Range<Date>) -> Int {
+            sorted.filter { span.contains($0.timestamp) }.reduce(0) { $0 + $1.counts.total }
+        }
+        guard let ledger else { return logged(range.lowerBound..<cut) }
+        let day = max(range.lowerBound, calendar.startOfDay(for: cut))
+        let whole = ledger.tokens(in: range.lowerBound..<day, calendar: calendar)
+        guard cut > day, let next = calendar.date(byAdding: .day, value: 1, to: day) else { return whole }
+        let recorded = ledger.tokens(in: day..<next, calendar: calendar)
+        let partial = logged(day..<next) >= recorded
+            ? logged(day..<cut)
+            : Int(Double(recorded) * cut.timeIntervalSince(day) / next.timeIntervalSince(day))
+        return whole + partial
     }
 
     static func categorized(_ sources: [(Tool, [UsageEvent], UsageLedger?)], prices: PriceTable,

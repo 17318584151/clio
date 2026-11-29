@@ -218,17 +218,44 @@ private struct AccountQuotaRow: View {
         }
         for (title, window) in [("5 小时", \RateLimitSnapshot.fiveHour), ("本周", \.sevenDay)] {
             if let reset = reading.resetDate(window) { lines.append("\(title)重置于 \(Format.stamp(reset))") }
+            if let exhaustion = exhaustion(window) {
+                lines.append("\(title)按当前速率约 \(Format.duration(exhaustion))后耗尽")
+            }
         }
         if let count = reading.remainingResets { lines.append("剩余重置次数 \(count) 次") }
         lines.append(reading.account.directory.path)
         return lines.joined(separator: "\n")
     }
 
-    /// One window's column: the used share, its bar, and the time left until it resets.
+    private static func length(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> TimeInterval {
+        window == \.fiveHour ? DashboardBuilder.fiveHours : 7 * 86400
+    }
+
+    /// The window's span already behind it, 0–1.
+    private func elapsed(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> Double? {
+        guard let reset = reading.resetDate(window), reset > Date() else { return nil }
+        return min(1, max(0, 1 - reset.timeIntervalSinceNow / Self.length(window)))
+    }
+
+    /// Time until the pace so far spends the allowance, when that comes well
+    /// before the reset; running slightly ahead of time is not worth an alarm.
+    private func exhaustion(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> TimeInterval? {
+        let reset = reading.resetDate(window)
+        let projection = QuotaWindow(title: "", used: 0, fraction: reading.fraction(window), resetsAt: reset,
+                                     length: Self.length(window))
+        guard let projected = projection.timeToExhaustion(), let reset,
+              projected < reset.timeIntervalSinceNow * 0.8 else { return nil }
+        return projected
+    }
+
+    /// One window's column: the used share, its bar marked with the time gone,
+    /// and the time left until it resets — or until it runs out, if that is sooner.
     private func meter(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>, color base: Color) -> some View {
         let reset = reading.resetDate(window)
         let used = reading.fraction(window)
         let color = theme.quotaColor(used, base: base)
+        let elapsed = elapsed(window)
+        let exhaustion = exhaustion(window)
         return VStack(alignment: .trailing, spacing: 4) {
             Text(used.map(Format.percent) ?? "—")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
@@ -242,12 +269,31 @@ private struct AccountQuotaRow: View {
                             .fill(color)
                             .frame(width: used.map { max(3, geometry.size.width * $0) } ?? 0)
                     }
+                    // How far through the window it is: a bar past this mark is spending ahead of time.
+                    .overlay(alignment: .leading) {
+                        if let elapsed, used != nil {
+                            Capsule()
+                                .fill(theme.textPrimary.opacity(0.55))
+                                .frame(width: 1.5, height: 7)
+                                .offset(x: min(geometry.size.width - 1.5, geometry.size.width * elapsed))
+                        }
+                    }
             }
             .frame(height: 3)
-            Text(reset.map { $0 > Date() ? Format.duration($0.timeIntervalSinceNow) : "待更新" } ?? "未知")
-                .font(.system(size: 9)).monospacedDigit()
-                .foregroundStyle(theme.textSecondary)
-                .lineLimit(1).minimumScaleFactor(0.8)
+            Group {
+                if let exhaustion {
+                    HStack(spacing: 1) {
+                        Image(systemName: "hourglass")
+                        Text(Format.duration(exhaustion))
+                    }
+                    .foregroundStyle(theme.danger)
+                } else {
+                    Text(reset.map { $0 > Date() ? Format.duration($0.timeIntervalSinceNow) : "待更新" } ?? "未知")
+                        .foregroundStyle(theme.textSecondary)
+                }
+            }
+            .font(.system(size: 9)).monospacedDigit()
+            .lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(width: AccountQuotaCard.meterWidth)
     }

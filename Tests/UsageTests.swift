@@ -1297,7 +1297,7 @@ enum UsageTests {
                        dedupeKey: "\(date)-\(tokens)", sessionID: "history")
         }
         let fixtureNow = date(10, 13)
-        let legacy = try JSONDecoder().decode(UsageLedger.self, from: Data(#"{"days":{"2026-07-08":4000000,"2026-08-10":1200000,"2026-09-20":800,"2026-10-11":300,"2026-10-12":999}}"#.utf8))
+        let legacy = try JSONDecoder().decode(UsageLedger.self, from: Data(#"{"days":{"2026-07-08":4000000,"2026-08-10":1200000,"2026-09-05":800,"2026-09-13":2400,"2026-09-20":700,"2026-10-11":300,"2026-10-12":999}}"#.utf8))
         let events = [usageEvent(date(7, 8), 10), usageEvent(date(10, 12), 200), usageEvent(date(10, 12), 300)]
         let ledger = UsageLedger.updated(legacy, events: events,
             history: [calendar.startOfDay(for: date(6, 25)): 600, calendar.startOfDay(for: date(8, 10)): 20],
@@ -1319,7 +1319,8 @@ enum UsageTests {
                "saved July totals are restored to the heatmap")
         expect(snapshot.usage.dailyTokens[calendar.startOfDay(for: date(10, 12))] == 500,
                "the heatmap does not count recent usage twice")
-        expect(snapshot.usage.previousTotals[.month] == 800, "previous-month comparisons include retained history")
+        expect(snapshot.usage.previousTotals[.month] == 2000,
+               "previous-month comparisons stop at the same point, prorating a cut day whose logs are gone")
         expect(snapshot.usage.totals[.month]?.total == 500 && snapshot.usage.models[.month]?.isEmpty == false
                && snapshot.usage.costs[.month] == 0.001 && !snapshot.usage.partialCosts.contains(.month) && !snapshot.usage.unavailableDetails.contains(.month),
                "a period with logged days totals only those days and keeps its details")
@@ -1527,7 +1528,8 @@ enum UsageTests {
     private static func testCombinedUsage() {
         let shift = noon.timeIntervalSince(now)
         let claudeEvents = [event(.claudeCode, shift, tokens: 3000, model: "claude-opus-5-5"),
-                            event(.claudeCode, shift - 86400, tokens: 1000, model: "claude-opus-5-5")]
+                            event(.claudeCode, shift - 86400 - 60, tokens: 1000, model: "claude-opus-5-5"),
+                            event(.claudeCode, shift - 86400 + 60, tokens: 7000, model: "claude-opus-5-5")]
         let codexEvents = [event(.codex, shift + 60, tokens: 1000), event(.codex, shift + 120, tokens: 500, model: "unpriced")]
         let prices = PriceTable(prices: ["gpt-priced": .make(input: 2, output: 10),
                                          "claude-opus-5-5": .make(input: 4, output: 20)])
@@ -1539,7 +1541,8 @@ enum UsageTests {
 
         expect(combined.totals[.day]?.total == 4500, "combined day total must add both tools")
         expect(combined.totals[.day]?.input == 4500, "combined token kinds must add both tools")
-        expect(combined.previousTotals[.day] == 1000, "combined previous day must add both tools")
+        expect(combined.previousTotals[.day] == 1000,
+               "combined previous day must add both tools, up to the same time of day")
         expect(abs(combined.tokenTrend(.day) - 3.5) < 1e-9, "combined trend must compare combined totals")
         expect(combined.costs[.day] == 0.014 && combined.partialCosts.contains(.day), "combined cost retains the known subtotal")
         let hour = Calendar.current.component(.hour, from: noon)
