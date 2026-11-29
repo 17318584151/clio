@@ -8,14 +8,38 @@ struct AccountQuotaCard: View {
     var switchingAccountID: String? = nil
     var switchErrors: [String: String] = [:]
     var onSwitch: (QuotaAccount) -> Void = { _ in }
+    @Environment(\.theme) private var theme
+
+    /// Every row has the same height, so the list's height follows its count.
+    static let rowHeight: CGFloat = 36
+    static let meterWidth: CGFloat = 54
+    private static let rowGap: CGFloat = 15
+    static let highlightOverhang: CGFloat = 5
 
     var body: some View {
-        Card(spacing: 0) {
+        Card(spacing: 5) {
+            // The window names head their columns once instead of repeating in every row.
+            HStack(spacing: 10) {
+                CardTitle(text: "账号额度")
+                    .help(latestUpdate.map { "最近一份额度数据获取于 \(Format.stamp($0))；各账号的更新时间见下方" } ?? "暂无额度数据")
+                Spacer()
+                ForEach([("5 小时", theme.fiveHourSeries), ("本周", theme.weekSeries)], id: \.0) { title, color in
+                    HStack(spacing: 4) {
+                        Circle().fill(color).frame(width: 5, height: 5)
+                        Text(title)
+                    }
+                    .frame(width: Self.meterWidth, alignment: .trailing)
+                }
+            }
+            .font(.system(size: 10, weight: .medium))
+            .foregroundStyle(theme.textSecondary)
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(Array(accounts.enumerated()), id: \.element.id) { index, reading in
                         if index > 0 {
-                            Divider().padding(.vertical, 8)
+                            // Drawn rather than a system divider, which all but vanishes on glass.
+                            Rectangle().fill(theme.textPrimary.opacity(0.12)).frame(height: 1)
+                                .padding(.vertical, (Self.rowGap - 1) / 2)
                         }
                         let isActive = orca?.active.contains(reading.id) == true
                         AccountQuotaRow(reading: reading, isQuerying: queryingAccountIDs.contains(reading.id),
@@ -26,15 +50,25 @@ struct AccountQuotaCard: View {
                                         switchError: switchErrors[reading.id]) { onSwitch(reading.account) }
                     }
                 }
+                // Room for the hover highlight, which reaches past the first and last rows.
+                .padding(.vertical, Self.highlightOverhang)
             }
-            // Five accounts fit without scrolling.
-            .frame(height: min(CGFloat(accounts.count) * 62 + CGFloat(max(0, accounts.count - 1)) * 17, 380))
+            // Six accounts fit without scrolling.
+            .frame(height: Self.listHeight(rows: min(accounts.count, 6)))
         }
         .font(.system(size: 11))
     }
+
+    private var latestUpdate: Date? {
+        accounts.compactMap { $0.quota?.updatedAt }.max()
+    }
+
+    private static func listHeight(rows: Int) -> CGFloat {
+        CGFloat(rows) * rowHeight + CGFloat(max(0, rows - 1)) * rowGap + highlightOverhang * 2
+    }
 }
 
-/// Every account keeps the same shape, known or not, so the rows line up.
+/// Every account keeps the same shape, known or not, so the columns line up.
 private struct AccountQuotaRow: View {
     let reading: AccountQuota
     let isQuerying: Bool
@@ -48,25 +82,30 @@ private struct AccountQuotaRow: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                BrandIcon(tool: reading.account.tool, size: 14,
-                          color: reading.account.tool.brandColor ?? theme.textPrimary)
+        HStack(spacing: 10) {
+            let brand = reading.account.tool.brandColor ?? theme.textPrimary
+            BrandIcon(tool: reading.account.tool, size: 13, color: brand)
+                .frame(width: 22, height: 22)
+                .background(brand.opacity(0.1), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .padding(.trailing, -2)
+            VStack(alignment: .leading, spacing: 5) {
                 Text(reading.account.name)
                     .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(theme.textPrimary)
                     .lineLimit(1).truncationMode(.middle)
-                if isOrca { tag("Orca", color: theme.accent) }
-                if let renewal { renewalBadge(days: Subscription.daysLeft(until: renewal, now: Date())) }
-                Spacer(minLength: 6)
-                trailing
+                meta.frame(height: 14)
             }
-            .frame(height: 20)
-            HStack(spacing: 12) {
-                window("5 小时已用", \.fiveHour)
-                window("本周已用", \.sevenDay)
-            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            meter(\.fiveHour, color: theme.fiveHourSeries)
+            meter(\.sevenDay, color: theme.weekSeries)
         }
+        .frame(height: AccountQuotaCard.rowHeight)
         .contentShape(Rectangle())
+        .background {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(theme.textPrimary.opacity(canSwitch && isHovering ? 0.04 : 0))
+                .padding(.horizontal, -6).padding(.vertical, -AccountQuotaCard.highlightOverhang)
+        }
         .onHover { isHovering = $0 }
         .help(details)
         .contextMenu {
@@ -74,26 +113,25 @@ private struct AccountQuotaRow: View {
         }
     }
 
-    /// The switch button takes the update time's place on hover, so nothing shifts.
-    private var trailing: some View {
+    /// The account's state leads the line: "正在使用" on the one Orca runs, and the
+    /// switch button over the line while another is hovered, so nothing shifts.
+    private var meta: some View {
         let showsSwitch = canSwitch && isHovering && !isSwitching
-        return ZStack(alignment: .trailing) {
-            Text(switchError != nil ? "切换失败"
-                 : reading.quota.map { "更新 \(Format.quotaTime($0.updatedAt))" } ?? reading.status)
-                .font(.system(size: 9)).monospacedDigit()
-                .foregroundStyle(switchError != nil ? theme.danger : theme.textSecondary)
-                .lineLimit(1).fixedSize()
-                .opacity(showsSwitch || isQuerying || isSwitching ? 0 : 1)
-            if isQuerying || isSwitching {
-                ProgressView().controlSize(.mini)
-            } else if canSwitch {
+        return ZStack(alignment: .leading) {
+            HStack(spacing: 4) {
+                if isOrca { tag("正在使用", color: theme.accent) }
+                if let renewal { renewalBadge(days: Subscription.daysLeft(until: renewal, now: Date())) }
+                status
+            }
+            .opacity(showsSwitch ? 0 : 1)
+            if canSwitch {
                 Button(action: onSwitch) {
-                    Text("切换")
-                        .font(.system(size: 10, weight: .medium))
+                    Text("切换到此账号")
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(theme.accent)
-                        .padding(.horizontal, 7)
-                        .frame(height: 18)
-                        .background(theme.segmentedFill, in: RoundedRectangle(cornerRadius: 5))
+                        .padding(.horizontal, 5)
+                        .frame(height: 14)
+                        .background(theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -105,13 +143,46 @@ private struct AccountQuotaRow: View {
         }
     }
 
+    /// When the reading was taken, or a spinner while it or a switch is under way.
+    private var status: some View {
+        ZStack(alignment: .leading) {
+            Group {
+                if switchError != nil {
+                    Text("切换失败").foregroundStyle(theme.danger)
+                } else if let quota = reading.quota {
+                    HStack(spacing: 2) {
+                        Image(systemName: "clock").font(.system(size: 8))
+                        Text(Self.updateTime(quota.updatedAt))
+                    }
+                } else {
+                    Text(reading.status)
+                }
+            }
+            .font(.system(size: 9)).monospacedDigit()
+            .foregroundStyle(theme.textSecondary)
+            .lineLimit(1)
+            .opacity(isQuerying || isSwitching ? 0 : 1)
+            if isQuerying || isSwitching {
+                ProgressView().controlSize(.mini).scaleEffect(0.8)
+            }
+        }
+    }
+
+    /// Today's time alone, yesterday by name, older readings by day; the tooltip has the full stamp.
+    private static func updateTime(_ date: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) { return Format.clock(date) }
+        if calendar.isDateInYesterday(date) { return "昨天 \(Format.clock(date))" }
+        return date.formatted(.dateTime.locale(Locale(identifier: "zh_Hans_CN")).month().day())
+    }
+
     private var renewal: Date? {
         subscriptionStart.map { Subscription.nextRenewal(start: $0, after: Date()) }
     }
 
     /// Days until the plan renews; it warms up as the day nears.
     private func renewalBadge(days: Int) -> some View {
-        let color = days <= 3 ? theme.danger : days <= 7 ? theme.warning : theme.textPrimary
+        let color = days <= 3 ? theme.danger : days <= 7 ? theme.warning : theme.textSecondary
         return HStack(spacing: 2) {
             Image(systemName: "calendar").font(.system(size: 8, weight: .semibold))
             Text(days == 0 ? "今天" : "\(days)天").monospacedDigit()
@@ -120,7 +191,7 @@ private struct AccountQuotaRow: View {
         .foregroundStyle(color)
         .padding(.horizontal, 5)
         .padding(.vertical, 1)
-        .background(color.opacity(days <= 7 ? 0.14 : 0.08), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .background(color.opacity(days <= 7 ? 0.14 : 0.1), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
         .fixedSize()
     }
 
@@ -153,32 +224,32 @@ private struct AccountQuotaRow: View {
         return lines.joined(separator: "\n")
     }
 
-    private func window(_ title: String, _ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> some View {
+    /// One window's column: the used share, its bar, and the time left until it resets.
+    private func meter(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>, color base: Color) -> some View {
         let reset = reading.resetDate(window)
         let used = reading.fraction(window)
-        return VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Text(title).foregroundStyle(theme.textSecondary)
-                Spacer()
-                Text(used.map(Format.percent) ?? "未知").monospacedDigit()
-                    .foregroundStyle(used == nil ? theme.textSecondary : theme.textPrimary)
-            }
+        let color = theme.quotaColor(used, base: base)
+        return VStack(alignment: .trailing, spacing: 4) {
+            Text(used.map(Format.percent) ?? "—")
+                .font(.system(size: 14, weight: .semibold)).monospacedDigit()
+                // Colour stays on the bar; the figure takes it only as a warning.
+                .foregroundStyle(used == nil ? theme.textTertiary : (used ?? 0) >= 0.6 ? color : theme.textPrimary)
+                .frame(height: 15)
             GeometryReader { geometry in
-                Capsule().fill(theme.track)
+                Capsule().fill(used == nil ? theme.track : color.opacity(0.18))
                     .overlay(alignment: .leading) {
                         Capsule()
-                            .fill(theme.quotaColor(used))
-                            .frame(width: geometry.size.width * (used ?? 0))
+                            .fill(color)
+                            .frame(width: used.map { max(3, geometry.size.width * $0) } ?? 0)
                     }
             }
             .frame(height: 3)
-            Text(reset.map { $0 > Date() ? "\(Format.reset($0))重置" : "已重置，待更新" } ?? "重置时间未知")
+            Text(reset.map { $0 > Date() ? Format.duration($0.timeIntervalSinceNow) : "待更新" } ?? "未知")
                 .font(.system(size: 9)).monospacedDigit()
                 .foregroundStyle(theme.textSecondary)
-                .lineLimit(1).minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
-        .frame(maxWidth: .infinity)
+        .frame(width: AccountQuotaCard.meterWidth)
     }
 }
 

@@ -22,7 +22,7 @@ struct PanelView: View {
     @State private var basis: ShareBasis = .tokens
     @State private var didApplyInitial = false
 
-    private var theme: Theme { Theme.resolve(scheme, preset: prefs.themePreset) }
+    private var theme: Theme { Theme.resolve(scheme, preset: prefs.activeTheme) }
     /// Off-screen rendering can't draw the material, so snapshots keep the fills.
     private var usesGlass: Bool { LiquidGlass.isAvailable && !isSnapshot }
 
@@ -140,27 +140,16 @@ struct PanelView: View {
         let selectedUsage = granularity == .custom
             ? DashboardBuilder.combined(selectedParts.map(\.usage), events: [], now: dashboard.updatedAt)
             : usage
-        let quotaUpdatedAt = store.accountQuotas.compactMap { $0.quota?.updatedAt }.max()
         VStack(spacing: 10) {
             VStack(spacing: 10) {
-                VStack(spacing: 6) {
-                    HStack {
-                        CardTitle(text: "账号额度")
-                        Spacer()
-                        Text(quotaUpdatedAt.map { "最近数据 \(Format.quotaTime($0))" } ?? "暂无更新时间")
-                            .font(.system(size: 10)).monospacedDigit()
-                            .foregroundStyle(theme.textSecondary)
-                            .help("最近一份额度数据的实际获取时间；各窗口的更新时间见下方")
-                    }
-                    .padding(.horizontal, 4)
-                    if store.accountQuotas.isEmpty {
-                        SubscriptionCard(snapshots: dashboard.snapshots)
-                    } else {
-                        AccountQuotaCard(accounts: store.accountQuotas, queryingAccountIDs: store.queryingAccountIDs,
-                                         orca: store.orca, subscriptionStarts: prefs.subscriptionStarts,
-                                         switchingAccountID: store.switchingAccountID,
-                                         switchErrors: store.switchErrors, onSwitch: store.useInOrca)
-                    }
+                if store.accountQuotas.isEmpty {
+                    SubscriptionCard(snapshots: dashboard.snapshots)
+                } else {
+                    // Titled inside, like the cards below it.
+                    AccountQuotaCard(accounts: store.accountQuotas, queryingAccountIDs: store.queryingAccountIDs,
+                                     orca: store.orca, subscriptionStarts: prefs.subscriptionStarts,
+                                     switchingAccountID: store.switchingAccountID,
+                                     switchErrors: store.switchErrors, onSwitch: store.useInOrca)
                 }
                 if store.isLoading {
                     HStack(spacing: 8) {

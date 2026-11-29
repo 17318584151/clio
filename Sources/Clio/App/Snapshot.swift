@@ -53,6 +53,32 @@ enum Snapshot {
                         .background(backdrop(scheme)),
                       to: folder.appending(path: "settings-\(name).png"))
 
+                writeNative(AccountQuotaCard(accounts: store.accountQuotas, queryingAccountIDs: [],
+                                             orca: store.orca, subscriptionStarts: prefs.subscriptionStarts)
+                        .frame(width: Metrics.panelContentWidth)
+                        .padding(Metrics.panelPadding)
+                        .environment(\.theme, Theme.resolve(scheme, preset: prefs.activeTheme))
+                        .environment(\.colorScheme, scheme)
+                        .background(backdrop(scheme)),
+                      to: folder.appending(path: "accounts-\(name).png"))
+
+                // Every preset's take on the account card, side by side.
+                writeNative(LazyVGrid(columns: Array(repeating: GridItem(.fixed(Metrics.panelContentWidth), spacing: 16), count: 4),
+                                      spacing: 16) {
+                            ForEach(ThemePreset.allCases) { preset in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(preset.title).font(.system(size: 11, weight: .medium))
+                                    AccountQuotaCard(accounts: store.accountQuotas, queryingAccountIDs: [],
+                                                     orca: store.orca, subscriptionStarts: prefs.subscriptionStarts)
+                                        .environment(\.theme, Theme.resolve(scheme, preset: preset))
+                                }
+                            }
+                        }
+                        .padding(Metrics.panelPadding)
+                        .environment(\.colorScheme, scheme)
+                        .background(backdrop(scheme)),
+                      to: folder.appending(path: "themes-\(name).png"))
+
                 write(EmptyStateView(onRescan: {}, onSettings: {})
                         .frame(width: Metrics.panelWidth)
                         .environment(\.theme, Theme.resolve(scheme))

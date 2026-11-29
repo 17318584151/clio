@@ -79,8 +79,22 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(customUsageRange?.storedDays(), forKey: "customUsageRange") }
     }
     @Published var appearance: Appearance { didSet { defaults.set(appearance.rawValue, forKey: "appearance") } }
-    @Published var themePreset: ThemePreset { didSet { defaults.set(themePreset.rawValue, forKey: "themePreset") } }
-    @Published var randomThemeOnLaunch: Bool { didSet { defaults.set(randomThemeOnLaunch, forKey: "randomThemeOnLaunch") } }
+    /// The chosen preset. Rotation shows others without replacing it.
+    @Published var themePreset: ThemePreset {
+        didSet {
+            defaults.set(themePreset.rawValue, forKey: "themePreset")
+            activeTheme = themePreset
+        }
+    }
+    @Published var themeRotation: ThemeRotation {
+        didSet {
+            defaults.set(themeRotation.rawValue, forKey: "themeRotation")
+            applyThemeRotation()
+        }
+    }
+    /// The preset on screen.
+    @Published private(set) var activeTheme: ThemePreset
+    private var themeClock: Task<Void, Never>?
     @Published var autoCheckUpdates: Bool { didSet { defaults.set(autoCheckUpdates, forKey: "autoCheckUpdates") } }
     /// Applies only while `autoCheckUpdates` is on.
     @Published var autoInstallUpdates: Bool { didSet { defaults.set(autoInstallUpdates, forKey: "autoInstallUpdates") } }
@@ -110,7 +124,6 @@ final class Preferences: ObservableObject {
             "usageScope": UsageScope.combined.rawValue,
             "appearance": Appearance.system.rawValue,
             "themePreset": ThemePreset.indigo.rawValue,
-            "randomThemeOnLaunch": false,
             "autoCheckUpdates": true,
             "autoInstallUpdates": true,
         ])
@@ -122,19 +135,44 @@ final class Preferences: ObservableObject {
         usageScope = UsageScope(rawValue: defaults.string(forKey: "usageScope") ?? "") ?? .combined
         customUsageRange = UsageDateRange(storedDays: defaults.stringArray(forKey: "customUsageRange") ?? [])
         appearance = Appearance(rawValue: defaults.string(forKey: "appearance") ?? "") ?? .system
-        randomThemeOnLaunch = defaults.bool(forKey: "randomThemeOnLaunch")
-        // A launch-time pick is not saved, so the chosen preset returns once random is turned off.
-        themePreset = defaults.bool(forKey: "randomThemeOnLaunch") ? ThemePreset.allCases.randomElement()!
-            : ThemePreset(rawValue: defaults.string(forKey: "themePreset") ?? "") ?? .indigo
+        // Earlier versions kept only a launch-time random switch.
+        let rotation = ThemeRotation(rawValue: defaults.string(forKey: "themeRotation") ?? "")
+            ?? (defaults.bool(forKey: "randomThemeOnLaunch") ? .launch : .off)
+        let preset = ThemePreset(rawValue: defaults.string(forKey: "themePreset") ?? "") ?? .indigo
+        themeRotation = rotation
+        themePreset = preset
+        activeTheme = rotation == .launch ? ThemePreset.allCases.randomElement()! : preset
         autoCheckUpdates = defaults.bool(forKey: "autoCheckUpdates")
         autoInstallUpdates = defaults.bool(forKey: "autoInstallUpdates")
         planName = defaults.dictionary(forKey: "planName") as? [String: String] ?? [:]
         subscriptionStarts = defaults.dictionary(forKey: "subscriptionStarts") as? [String: Date] ?? [:]
         launchAtLogin = SMAppService.mainApp.status == .enabled
+        if themeRotation == .hourly { applyThemeRotation() }
     }
 
     func shuffleTheme() {
-        themePreset = ThemePreset.allCases.filter { $0 != themePreset }.randomElement()!
+        themePreset = ThemePreset.allCases.filter { $0 != activeTheme }.randomElement()!
+    }
+
+    /// A launch-time pick takes effect from the next launch; the hourly one
+    /// changes on the hour for as long as it stays on.
+    private func applyThemeRotation() {
+        themeClock?.cancel()
+        guard themeRotation == .hourly else {
+            activeTheme = themePreset
+            return
+        }
+        activeTheme = .hourly(at: Date())
+        themeClock = Task { [weak self] in
+            while true {
+                let now = Date()
+                let nextHour = Calendar.current.dateInterval(of: .hour, for: now)?.end ?? now.addingTimeInterval(3600)
+                // The continuous clock keeps counting through sleep, so a wake past the hour switches at once.
+                try? await Task.sleep(for: .seconds(nextHour.timeIntervalSince(now) + 1))
+                guard !Task.isCancelled, let self else { return }
+                self.activeTheme = .hourly(at: Date())
+            }
+        }
     }
 
     private func applyLaunchAtLogin() {

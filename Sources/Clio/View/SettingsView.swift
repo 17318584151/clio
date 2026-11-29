@@ -111,7 +111,7 @@ struct SettingsContent: View {
     @ObservedObject private var updater = Updater.shared
     @ObservedObject private var codexHelper = CodexHelper.shared
 
-    private var theme: Theme { Theme.resolve(scheme, preset: prefs.themePreset) }
+    private var theme: Theme { Theme.resolve(scheme, preset: prefs.activeTheme) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -190,7 +190,8 @@ struct SettingsContent: View {
                 }
                 row("主题色") {
                     HStack(spacing: 8) {
-                        Picker("", selection: $prefs.themePreset) {
+                        // Shows the preset on screen, which rotation may have picked.
+                        Picker("", selection: Binding(get: { prefs.activeTheme }, set: { prefs.themePreset = $0 })) {
                             ForEach(ThemePreset.allCases) { Text($0.title).tag($0) }
                         }
                         .labelsHidden()
@@ -199,11 +200,17 @@ struct SettingsContent: View {
                         Button("随机", action: prefs.shuffleTheme)
                             .controlSize(.small)
                     }
+                    .disabled(prefs.themeRotation == .hourly)
                 }
-                row("每次启动随机主题色") {
-                    Toggle("", isOn: $prefs.randomThemeOnLaunch).labelsHidden()
+                row("主题轮换") {
+                    Picker("", selection: $prefs.themeRotation) {
+                        ForEach(ThemeRotation.allCases) { Text($0.title).tag($0) }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
                 }
-                .help("开启后每次启动随机选一个主题色，不覆盖上面保存的选择")
+                .help("每次启动随机：启动时随机选一个主题色；每小时：整点按顺序换到下一个主题色。都不覆盖上面保存的选择")
                 row("外观") {
                     Picker("", selection: $prefs.appearance) {
                         Text("跟随系统").tag(Appearance.system)

@@ -61,6 +61,19 @@ enum MenuBarQuotaTests {
                 }
             }
         }
+        // Hourly rotation steps through every preset, changing only on the local hour.
+        let zone = TimeZone(secondsFromGMT: 5 * 3600 + 1800)!
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let start = calendar.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 9))!
+        let hourly = (0..<ThemePreset.allCases.count).map {
+            ThemePreset.hourly(at: start.addingTimeInterval(Double($0) * 3600), timeZone: zone)
+        }
+        guard Set(hourly).count == ThemePreset.allCases.count,
+              ThemePreset.hourly(at: start.addingTimeInterval(3599), timeZone: zone) == hourly[0] else {
+            print("Hourly theme rotation is incorrect: \(hourly)")
+            exit(1)
+        }
         print("Quota bar proportion and color checks passed")
     }
 }
