@@ -80,10 +80,11 @@ enum Snapshot {
                       to: folder.appending(path: "themes-\(name).png"))
 
                 if let model = store.dashboard.combined.models[.day]?.first {
-                    writeNative(ModelCallsList(model: model, period: Granularity.day.title)
+                    writeNative(ModelCallsList(model: model, period: Granularity.day.title,
+                                               color: Theme.resolve(scheme).modelColor(at: 0))
                             .environment(\.theme, Theme.resolve(scheme))
                             .environment(\.colorScheme, scheme)
-                            .background(Theme.resolve(scheme).panelFill),
+                            .background(Theme.resolve(scheme).menuFill),
                           to: folder.appending(path: "model-calls-\(name).png"))
                 }
 

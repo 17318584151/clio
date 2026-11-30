@@ -5,64 +5,97 @@ struct ModelCallsList: View {
     @Environment(\.theme) private var theme
     let model: ModelUsage
     let period: String
+    var color: Color
 
-    private static let columns: [(title: String, width: CGFloat)] = [
-        ("时间", 84), ("输入", 50), ("输出", 50), ("缓存读", 54), ("缓存写", 54), ("费用", 54), ("耗时", 50)
-    ]
+    private static let rowHeight: CGFloat = 20
+    private static let visibleRows = 14
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .firstTextBaseline) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Circle().fill(color).frame(width: 6, height: 6)
                 Text(model.displayName)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(theme.textPrimary)
-                Spacer(minLength: 12)
-                Text("\(period) · 最近 \(model.recentCalls.count) 次调用")
-                    .font(.system(size: 11))
+                Spacer(minLength: 16)
+                Text("\(period) · 最近 \(model.recentCalls.count) 次")
                     .foregroundStyle(theme.textSecondary)
             }
-            row(Self.columns.map(\.title))
-                .foregroundStyle(theme.textSecondary)
-            Divider()
-            ScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(model.recentCalls) { call in
-                        row([Format.callTime(call.timestamp),
-                             Format.callTokens(call.counts.input),
-                             Format.callTokens(call.counts.output),
-                             Format.callTokens(call.counts.cacheRead),
-                             Format.callTokens(call.counts.cacheWrite),
-                             Format.callCost(call.cost),
-                             Format.callDuration(call.duration)])
-                            .foregroundStyle(theme.textPrimary)
+            VStack(spacing: 2) {
+                CallRow(time: "时间", input: "输入", output: "输出", cacheRead: "缓存读",
+                        cacheWrite: "缓存写", cost: "费用", duration: "耗时")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(theme.textTertiary)
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(model.recentCalls.enumerated()), id: \.element.id) { index, call in
+                            CallRow(call)
+                                .foregroundStyle(theme.textPrimary)
+                                .frame(height: Self.rowHeight)
+                                .background(index.isMultiple(of: 2) ? theme.textPrimary.opacity(0.04) : .clear,
+                                            in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        }
                     }
                 }
+                .scrollIndicators(.never)
+                .frame(height: CGFloat(min(model.recentCalls.count, Self.visibleRows)) * Self.rowHeight)
             }
-            .frame(height: min(CGFloat(model.recentCalls.count) * 18, 360))
         }
         .font(.system(size: 11))
         .monospacedDigit()
-        .padding(12)
-        .fixedSize(horizontal: true, vertical: false)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .fixedSize()
+    }
+}
+
+/// One line of the call table; the header uses the same columns.
+private struct CallRow: View {
+    var time, input, output, cacheRead, cacheWrite, cost, duration: String
+
+    init(time: String, input: String, output: String, cacheRead: String,
+         cacheWrite: String, cost: String, duration: String) {
+        (self.time, self.input, self.output, self.cacheRead) = (time, input, output, cacheRead)
+        (self.cacheWrite, self.cost, self.duration) = (cacheWrite, cost, duration)
     }
 
-    private func row(_ values: [String]) -> some View {
-        HStack(spacing: 4) {
-            ForEach(Array(zip(Self.columns, values).enumerated()), id: \.offset) { index, item in
-                Text(item.1)
-                    .lineLimit(1)
-                    .frame(width: item.0.width, alignment: index == 0 ? .leading : .trailing)
-            }
+    init(_ call: ModelCall) {
+        self.init(time: Format.callTime(call.timestamp),
+                  input: Format.callTokens(call.counts.input),
+                  output: Format.callTokens(call.counts.output),
+                  cacheRead: Format.callTokens(call.counts.cacheRead),
+                  cacheWrite: Format.callTokens(call.counts.cacheWrite),
+                  cost: Format.callCost(call.cost),
+                  duration: Format.callDuration(call.duration))
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(time).frame(width: 62, alignment: .leading)
+            cell(input, 40)
+            cell(output, 44)
+            cell(cacheRead, 48)
+            cell(cacheWrite, 44)
+            cell(cost, 50)
+            cell(duration, 42)
         }
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+    }
+
+    private func cell(_ text: String, _ width: CGFloat) -> some View {
+        Text(text).frame(width: width, alignment: .trailing)
     }
 }
 
 /// Shows the model's recent calls in a popover while the pointer rests on
 /// its row or on the popover itself.
 private struct ModelCallsPopover: ViewModifier {
+    @Environment(\.theme) private var theme
     @Environment(\.panelIsOpen) private var panelIsOpen
     let model: ModelUsage
     let period: String
+    let color: Color
 
     @State private var isPresented = false
     @State private var isOverRow = false
@@ -74,7 +107,8 @@ private struct ModelCallsPopover: ViewModifier {
             .contentShape(Rectangle())
             .onHover { isOverRow = $0; update() }
             .popover(isPresented: $isPresented, arrowEdge: .leading) {
-                ModelCallsList(model: model, period: period)
+                ModelCallsList(model: model, period: period, color: color)
+                    .presentationBackground(theme.menuFill)
                     .onHover { isOverPopover = $0; update() }
             }
             .onChange(of: panelIsOpen) { _, isOpen in
@@ -91,7 +125,7 @@ private struct ModelCallsPopover: ViewModifier {
         let show = (isOverRow || isOverPopover) && !model.recentCalls.isEmpty
         guard show != isPresented else { return }
         pending = Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(show ? 400 : 250))
+            try? await Task.sleep(for: .milliseconds(show ? 250 : 200))
             guard !Task.isCancelled else { return }
             isPresented = show
         }
@@ -99,7 +133,7 @@ private struct ModelCallsPopover: ViewModifier {
 }
 
 extension View {
-    func modelCallsPopover(_ model: ModelUsage, period: String) -> some View {
-        modifier(ModelCallsPopover(model: model, period: period))
+    func modelCallsPopover(_ model: ModelUsage, period: String, color: Color) -> some View {
+        modifier(ModelCallsPopover(model: model, period: period, color: color))
     }
 }

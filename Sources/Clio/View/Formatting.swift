@@ -130,10 +130,19 @@ enum Format {
         return formatter.string(from: date)
     }
 
-    /// "14:05:32" today, "11月28日 14:05" on other days.
+    /// "14:05:32" today, "11/28 14:05" on other days.
     static func callTime(_ date: Date) -> String {
-        guard Calendar.current.isDateInToday(date) else { return stamp(date) }
-        return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+        (Calendar.current.isDateInToday(date) ? callClock : callStamp).string(from: date)
+    }
+
+    private static let callClock = fixedFormatter("HH:mm:ss")
+    private static let callStamp = fixedFormatter("M/d HH:mm")
+
+    private static func fixedFormatter(_ format: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = format
+        return f
     }
 
     /// "8.4s" or "2m05s" — one request's duration.
