@@ -218,37 +218,17 @@ private struct AccountQuotaRow: View {
         }
         for (title, window) in [("5 小时", \RateLimitSnapshot.fiveHour), ("本周", \.sevenDay)] {
             if let reset = reading.resetDate(window) { lines.append("\(title)重置于 \(Format.stamp(reset))") }
-            if let exhaustion = exhaustion(window) {
-                lines.append("\(title)按当前速率约 \(Format.duration(exhaustion))后耗尽")
-            }
         }
         if let count = reading.remainingResets { lines.append("剩余重置次数 \(count) 次") }
         lines.append(reading.account.directory.path)
         return lines.joined(separator: "\n")
     }
 
-    private static func length(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> TimeInterval {
-        window == \.fiveHour ? DashboardBuilder.fiveHours : 7 * 86400
-    }
-
-    /// Time until the pace so far spends the allowance, when that comes well
-    /// before the reset; running slightly ahead of time is not worth an alarm.
-    private func exhaustion(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> TimeInterval? {
-        let reset = reading.resetDate(window)
-        let projection = QuotaWindow(title: "", used: 0, fraction: reading.fraction(window), resetsAt: reset,
-                                     length: Self.length(window))
-        guard let projected = projection.timeToExhaustion(), let reset,
-              projected < reset.timeIntervalSinceNow * 0.8 else { return nil }
-        return projected
-    }
-
-    /// One window's column: the used share, its bar, and the time left until it
-    /// resets — or until it runs out, if that is well before.
+    /// One window's column: the used share, its bar, and the time left until it resets.
     private func meter(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>, color base: Color) -> some View {
         let reset = reading.resetDate(window)
         let used = reading.fraction(window)
         let color = theme.quotaColor(used, base: base)
-        let exhaustion = exhaustion(window)
         return VStack(alignment: .trailing, spacing: 4) {
             Text(used.map(Format.percent) ?? "—")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
@@ -264,20 +244,10 @@ private struct AccountQuotaRow: View {
                     }
             }
             .frame(height: 3)
-            Group {
-                if let exhaustion {
-                    HStack(spacing: 1) {
-                        Image(systemName: "hourglass")
-                        Text(Format.duration(exhaustion))
-                    }
-                    .foregroundStyle(theme.danger)
-                } else {
-                    Text(reset.map { $0 > Date() ? Format.duration($0.timeIntervalSinceNow) : "待更新" } ?? "未知")
-                        .foregroundStyle(theme.textSecondary)
-                }
-            }
-            .font(.system(size: 9)).monospacedDigit()
-            .lineLimit(1).minimumScaleFactor(0.8)
+            Text(reset.map { $0 > Date() ? Format.duration($0.timeIntervalSinceNow) : "待更新" } ?? "未知")
+                .foregroundStyle(theme.textSecondary)
+                .font(.system(size: 9)).monospacedDigit()
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(width: AccountQuotaCard.meterWidth)
     }
