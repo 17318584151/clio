@@ -113,22 +113,6 @@ import SwiftUI
         withExtendedLifetime(window) {}
     }
 
-    private static func coloredBounds(_ image: NSBitmapImageRep, x: Range<Int>, blue: Bool) -> (Int, Int) {
-        var first = Int.max
-        var last = Int.min
-        for px in x {
-            for py in Int(40 * scale)..<(image.pixelsHigh - Int(9 * scale)) {
-                guard let color = image.colorAt(x: px, y: py)?.usingColorSpace(.deviceRGB) else { continue }
-                let colored = blue
-                    ? color.blueComponent > 0.6 && color.redComponent < 0.4 && color.greenComponent < 0.4
-                    : color.redComponent > 0.6 && color.blueComponent < 0.4 && color.greenComponent < 0.4
-                if colored { first = min(first, px); last = max(last, px) }
-            }
-        }
-        expect(first <= last, "the expected numeric text must be rendered")
-        return (first, last)
-    }
-
     private static func inkRows(_ image: NSBitmapImageRep, x: Range<Int>, blue: Bool, y: Range<Int>) -> Set<Int> {
         Set(y.filter { py in
             x.contains { px in
@@ -187,11 +171,7 @@ import SwiftUI
             expect(NSImage(systemSymbolName: scope.footerSymbol, accessibilityDescription: scope.title) != nil,
                    "each footer symbol exists on the running macOS")
         }
-        let suite = "Clio.ModelSpeedTests.\(UUID())"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let prefs = Preferences(defaults: defaults)
-        expect(!prefs.showModelSpeed, "model speeds are hidden by default")
+        let prefs = Preferences(defaults: UserDefaults(suiteName: "Clio.ModelSpeedTests.\(UUID())")!)
         let speed = OutputSpeed(outputTokens: 800, duration: 40, samples: 2)
         let model = "deepseek-v4.1-flash-preview-long-version"
         let detail = ModelSourceUsage(tool: .codex, model: "gateway/" + model, tokens: 12_345, cost: 1.23, outputSpeed: speed)
@@ -203,54 +183,26 @@ import SwiftUI
         let folder = URL(fileURLWithPath: CommandLine.arguments[1])
         try footerIcons(dark: false, into: folder.appending(path: "footer-light.png"))
         try footerIcons(dark: true, into: folder.appending(path: "footer-dark.png"))
-        let off = try render(usage, prefs: prefs, into: folder.appending(path: "speed-off.png"))
-        prefs.showModelSpeed = true
-        let restored = Preferences(defaults: UserDefaults(suiteName: suite)!)
-        expect(restored.showModelSpeed, "enabling model speeds survives a new preferences instance")
-        let on = try render(usage, prefs: restored, into: folder.appending(path: "speed-on.png"))
-        expect(off.pixelsWide == on.pixelsWide && off.pixelsHigh == on.pixelsHigh,
-               "the switch does not add a header line or change card dimensions")
-        let offTokens = coloredBounds(off, x: Int(200 * scale)..<Int(255 * scale), blue: false)
-        let onTokens = coloredBounds(on, x: Int(150 * scale)..<Int(205 * scale), blue: false)
-        let offCost = coloredBounds(off, x: Int(260 * scale)..<Int(309 * scale), blue: true)
-        let onCost = coloredBounds(on, x: Int(210 * scale)..<Int(259 * scale), blue: true)
-        for pair in [(offTokens.0, onTokens.0), (offTokens.1, onTokens.1), (offCost.0, onCost.0), (offCost.1, onCost.1)] {
-            expect(abs(Double(pair.0 - pair.1) / Double(scale) - 50) <= 1,
-                   "removing the speed column and its gap gives the model name 50 additional points")
+        let card = try render(usage, prefs: prefs, into: folder.appending(path: "speed.png"))
+        let rowBand = Int(40 * scale)..<(card.pixelsHigh - Int(9 * scale))
+        expect(!inkRows(card, x: Int(265 * scale)..<Int(309 * scale), blue: true, y: rowBand).isEmpty,
+               "the speed column is always shown")
+        expect(!inkRows(card, x: Int(150 * scale)..<Int(205 * scale), blue: false, y: rowBand).isEmpty,
+               "token figures keep their column beside the speed")
+        let header = 0..<Int(29 * scale)
+        let centers = [(12, 112), (269, 309)].map { left, right -> Double in
+            let ink = inkRows(card, x: Int(CGFloat(left) * scale)..<Int(CGFloat(right) * scale), blue: true, y: header)
+            expect(!ink.isEmpty, "each header label must be visible")
+            return Double(ink.min()! + ink.max()!) / 2 / Double(scale)
         }
-        let rowBand = Int(40 * scale)..<(off.pixelsHigh - Int(9 * scale))
-        expect(inkRows(off, x: Int(200 * scale)..<Int(255 * scale), blue: false, y: rowBand)
-               == inkRows(on, x: Int(150 * scale)..<Int(205 * scale), blue: false, y: rowBand),
-               "token baselines remain fixed when speed visibility changes")
-        expect(inkRows(off, x: Int(260 * scale)..<Int(309 * scale), blue: true, y: rowBand)
-               == inkRows(on, x: Int(210 * scale)..<Int(259 * scale), blue: true, y: rowBand),
-               "money baselines remain fixed when speed visibility changes")
-        for image in [off, on] {
-            let header = 0..<Int(29 * scale)
-            let centers = [(12, 112), (165, 216), (269, 309)].map { left, right -> Double in
-                let ink = inkRows(image, x: Int(CGFloat(left) * scale)..<Int(CGFloat(right) * scale), blue: true, y: header)
-                expect(!ink.isEmpty, "each header label must be visible")
-                return Double(ink.min()! + ink.max()!) / 2 / Double(scale)
-            }
-            expect(centers.max()! - centers.min()! <= 1.25,
-                   "title, speed label and basis button have aligned visual centers")
-        }
-        let offName = coloredBounds(off, x: Int(25 * scale)..<Int(190 * scale), blue: false)
-        let onName = coloredBounds(on, x: Int(25 * scale)..<Int(140 * scale), blue: false)
-        expect(offName.1 - onName.1 >= Int(40 * scale), "long names use the released column space")
-        _ = try render(usage, prefs: restored, into: folder.appending(path: "aligned-speed-on.png"), diagnostic: false)
-        restored.showModelSpeed = false
-        _ = try render(usage, prefs: restored, into: folder.appending(path: "aligned-speed-off.png"), diagnostic: false)
-        expect(!Preferences(defaults: UserDefaults(suiteName: suite)!).showModelSpeed,
-               "disabling model speeds is also persisted")
-        expect(usage.totals[.day]?.total == 24_690 && usage.costs[.day] == 2.46,
-               "the display setting cannot alter tokens or money")
+        expect(centers.max()! - centers.min()! <= 1.25, "title and basis button have aligned visual centers")
+        _ = try render(usage, prefs: prefs, into: folder.appending(path: "aligned-speed.png"), diagnostic: false)
         expect(usage.models[.day]?.allSatisfy { $0.outputSpeed.tokensPerSecond == 20 && $0.sources.first?.outputSpeed.samples == 2 } == true,
-               "speed calculation and source details remain available when the column is hidden")
+               "speed calculation and source details remain available")
         testModelTokens()
         testModelNameLayout()
         print("Model name truncation checks passed (allocated width, speed column, widening and font changes)")
-        print("Model speed checks passed (default off, restore on/off, 50-point name-space gain, header centers, fixed row baselines, numeric alignment and unchanged usage)")
-        print("Rendered card: \(Double(off.pixelsWide) / Double(scale)) x \(Double(off.pixelsHigh) / Double(scale)) points")
+        print("Model speed checks passed (speed column always shown, header centers, token column and speed details)")
+        print("Rendered card: \(Double(card.pixelsWide) / Double(scale)) x \(Double(card.pixelsHigh) / Double(scale)) points")
     }
 }

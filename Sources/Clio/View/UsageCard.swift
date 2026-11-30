@@ -389,7 +389,6 @@ private struct StackedBar: View {
 /// Share bar plus one row per model, measured in whichever of tokens or
 /// spend the header's switch selects.
 struct ModelBreakdownCard: View {
-    @EnvironmentObject private var prefs: Preferences
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var usage: UsageSummary
@@ -433,17 +432,6 @@ struct ModelBreakdownCard: View {
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(theme.textSecondary)
                 Spacer(minLength: 4)
-                HStack(spacing: 5) {
-                    Text("显示速度")
-                        .font(.system(size: 11))
-                        .foregroundStyle(theme.textSecondary)
-                    Toggle("显示速度", isOn: $prefs.showModelSpeed)
-                        .labelsHidden()
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .fixedSize()
-                }
-                .fixedSize()
                 Button {
                     basis = basis == .tokens ? .cost : .tokens
                 } label: {
@@ -515,14 +503,12 @@ struct ModelBreakdownCard: View {
                             .monospacedDigit()
                             .foregroundStyle(basis == .cost ? theme.textPrimary : theme.textSecondary)
                             .frame(width: 48, alignment: .trailing)
-                        if prefs.showModelSpeed {
-                            Text(Format.outputSpeed(model.outputSpeed))
-                                .font(.system(size: 11))
-                                .monospacedDigit()
-                                .foregroundStyle(theme.textSecondary)
-                                .lineLimit(1)
-                                .frame(width: 44, alignment: .trailing)
-                        }
+                        Text(Format.outputSpeed(model.outputSpeed))
+                            .font(.system(size: 11))
+                            .monospacedDigit()
+                            .foregroundStyle(theme.textSecondary)
+                            .lineLimit(1)
+                            .frame(width: 44, alignment: .trailing)
                     }
                     .frame(height: 17)
                     .modelCallsPopover(model, period: granularity.title, color: color(model))

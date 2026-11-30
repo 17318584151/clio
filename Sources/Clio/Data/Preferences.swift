@@ -69,7 +69,6 @@ final class Preferences: ObservableObject {
 
     private let defaults: UserDefaults
 
-    @Published var showModelSpeed: Bool { didSet { defaults.set(showModelSpeed, forKey: "showModelSpeed") } }
     @Published var confettiEnabled: Bool { didSet { defaults.set(confettiEnabled, forKey: "confettiEnabled") } }
     @Published var refreshInterval: TimeInterval { didSet { defaults.set(refreshInterval, forKey: "refreshInterval") } }
     @Published var codexQuotaInterval: TimeInterval { didSet { defaults.set(codexQuotaInterval, forKey: "codexQuotaInterval") } }
@@ -116,7 +115,6 @@ final class Preferences: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         defaults.register(defaults: [
-            "showModelSpeed": false,
             "confettiEnabled": true,
             "refreshInterval": 30.0,
             "codexQuotaInterval": 1800.0,
@@ -127,7 +125,6 @@ final class Preferences: ObservableObject {
             "autoCheckUpdates": true,
             "autoInstallUpdates": true,
         ])
-        showModelSpeed = defaults.bool(forKey: "showModelSpeed")
         confettiEnabled = defaults.bool(forKey: "confettiEnabled")
         refreshInterval = defaults.double(forKey: "refreshInterval")
         codexQuotaInterval = defaults.double(forKey: "codexQuotaInterval")
