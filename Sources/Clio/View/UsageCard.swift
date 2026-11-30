@@ -525,6 +525,7 @@ struct ModelBreakdownCard: View {
                         }
                     }
                     .frame(height: 17)
+                    .modelCallsPopover(model, period: granularity.title)
                 }
 
                 if models.count > 5 {

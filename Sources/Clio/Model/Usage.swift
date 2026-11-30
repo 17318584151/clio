@@ -253,8 +253,38 @@ struct ModelUsage: Identifiable {
 
     var sources: [ModelSourceUsage] = []
     var hasUnpricedUsage = false
+    /// The period's latest responses, newest first.
+    var recentCalls: [ModelCall] = []
 
     var id: String { model }
+}
+
+/// One response in a model's recent-call list.
+struct ModelCall: Identifiable {
+    static let limit = 100
+
+    let timestamp: Date
+    let source: Tool?
+    let counts: TokenCounts
+    let cost: Double?
+    let duration: TimeInterval?
+    private let dedupeKey: String
+
+    var id: String { "\(source?.rawValue ?? "")|\(dedupeKey)" }
+
+    init(_ event: UsageEvent, prices: PriceTable) {
+        timestamp = event.timestamp
+        source = event.source
+        counts = event.counts
+        cost = prices.cost(event.counts, model: event.model)
+        duration = event.estimatedDuration
+        dedupeKey = event.dedupeKey
+    }
+
+    /// The newest `limit` calls of `calls`, newest first.
+    static func latest(_ calls: [ModelCall]) -> [ModelCall] {
+        Array(calls.sorted { $0.timestamp > $1.timestamp }.prefix(limit))
+    }
 }
 
 struct ModelSourceUsage {

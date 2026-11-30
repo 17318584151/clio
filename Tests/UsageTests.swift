@@ -98,6 +98,7 @@ enum UsageTests {
         testZeroPrice()
         testAutoReviewPrice()
         testModelCategories()
+        testRecentCalls()
         try testModelSourceMerging()
         testCombinedUsage()
         testCombinedActivity()
@@ -1557,6 +1558,22 @@ enum UsageTests {
 
         let priced = DashboardBuilder.combined([claude], events: claudeEvents, now: noon)
         expect(priced.costs[.day] == claude.costs[.day], "a single tool's combined cost must equal its own")
+    }
+
+    private static func testRecentCalls() {
+        let shift = noon.timeIntervalSince(now)
+        let claude = (0..<150).map { event(.claudeCode, shift + Double($0), tokens: 1000 + $0) }
+        let codex = [event(.codex, shift + 200, tokens: 9)]
+        let claudeUsage = snapshot(claude, tool: .claudeCode).usage
+        let calls = claudeUsage.models[.day]?.first?.recentCalls ?? []
+        expect(calls.count == ModelCall.limit && calls.first?.counts.input == 1149 && calls.last?.counts.input == 1050,
+               "a model keeps its latest calls in the period, newest first")
+        expect(calls.first?.source == .claudeCode && calls.first?.cost != nil, "a call keeps its source and cost")
+        let combined = DashboardBuilder.combined([claudeUsage, snapshot(codex).usage],
+                                                 events: claude + codex, now: noon)
+        let merged = combined.models[.day]?.first?.recentCalls ?? []
+        expect(merged.count == ModelCall.limit && merged.first?.source == .codex && merged.last?.counts.input == 1051,
+               "combined rows merge both tools' calls and keep the latest")
     }
 
     private static func testCombinedActivity() {

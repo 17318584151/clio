@@ -208,7 +208,8 @@ enum DashboardBuilder {
                                                  cost: CostTotal([existing.cost, model.cost]).value,
                                                  outputSpeed: existing.outputSpeed + model.outputSpeed,
                                                  sources: mergedSources(existing.sources + model.sources),
-                                                 hasUnpricedUsage: existing.hasUnpricedUsage || model.hasUnpricedUsage || existing.cost == nil || model.cost == nil)
+                                                 hasUnpricedUsage: existing.hasUnpricedUsage || model.hasUnpricedUsage || existing.cost == nil || model.cost == nil,
+                                                 recentCalls: ModelCall.latest(existing.recentCalls + model.recentCalls))
             }
             models[granularity] = unavailableDetails.contains(granularity) ? [] : merged.values.sorted { $0.tokens > $1.tokens }
         }
@@ -416,7 +417,8 @@ enum DashboardBuilder {
                               tokens: records.reduce(0) { $0 + $1.counts.total },
                               cost: cost(of: records, prices: prices),
                               outputSpeed: sources.reduce(OutputSpeed()) { $0 + $1.outputSpeed }, sources: sources,
-                              hasUnpricedUsage: records.contains { prices.cost($0.counts, model: $0.model) == nil })
+                              hasUnpricedUsage: records.contains { prices.cost($0.counts, model: $0.model) == nil },
+                              recentCalls: records.suffix(ModelCall.limit).reversed().map { ModelCall($0, prices: prices) })
         }.sorted { $0.tokens > $1.tokens }
     }
 

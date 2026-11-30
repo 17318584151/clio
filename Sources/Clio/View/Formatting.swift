@@ -130,6 +130,33 @@ enum Format {
         return formatter.string(from: date)
     }
 
+    /// "14:05:32" today, "11月28日 14:05" on other days.
+    static func callTime(_ date: Date) -> String {
+        guard Calendar.current.isDateInToday(date) else { return stamp(date) }
+        return date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).second(.twoDigits))
+    }
+
+    /// "8.4s" or "2m05s" — one request's duration.
+    static func callDuration(_ seconds: TimeInterval?) -> String {
+        guard let seconds else { return "—" }
+        if seconds < 60 { return String(format: "%.1fs", seconds) }
+        let total = Int(seconds.rounded())
+        return String(format: "%dm%02ds", total / 60, total % 60)
+    }
+
+    /// One call's tokens: "1.4K" below 100K, otherwise the compact form.
+    static func callTokens(_ value: Int) -> String {
+        (1_000..<100_000).contains(value)
+            ? String(format: "%.1fK", Double(value) / 1_000)
+            : compact(value, fractionDigits: 1)
+    }
+
+    /// Per-call spend, which is usually below a cent.
+    static func callCost(_ value: Double?) -> String {
+        guard let value, value < 1 else { return money(value) }
+        return String(format: "$%.3f", value)
+    }
+
     static func quotaTime(_ date: Date) -> String {
         Calendar.current.isDateInToday(date) ? clock(date) : stamp(date)
     }
