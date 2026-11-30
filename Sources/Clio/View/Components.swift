@@ -302,15 +302,7 @@ struct StatColumn: View {
 /// Readout shown while the pointer is over a bar, a heatmap cell or a figure.
 /// Dark in both themes, as drawn.
 struct HoverTip<Content: View>: View {
-    var arrowEdge: Edge?
-    var content: Content
-
-    init(arrowEdge: Edge? = nil, @ViewBuilder content: () -> Content) {
-        self.arrowEdge = arrowEdge
-        self.content = content()
-    }
-
-    private let fill = Color(hex: 0x1E1E20, opacity: 0.92)
+    @ViewBuilder var content: Content
 
     var body: some View {
         content
@@ -319,25 +311,10 @@ struct HoverTip<Content: View>: View {
             .foregroundStyle(Color(hex: 0xF5F5F7))
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
-            .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            .overlay(alignment: arrowEdge == .top ? .top : .bottom) {
-                if arrowEdge != nil {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(fill)
-                        .frame(width: 8, height: 8)
-                        .rotationEffect(.degrees(45))
-                        .offset(y: arrowEdge == .top ? -4 : 4)
-                }
-            }
+            .background(Color(hex: 0x1E1E20, opacity: 0.92), in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             .shadow(color: .black.opacity(0.25), radius: 7, y: 4)
             .fixedSize()
             .allowsHitTesting(false)
-    }
-}
-
-extension HoverTip where Content == Text {
-    init(text: Text, arrowEdge: Edge? = nil) {
-        self.init(arrowEdge: arrowEdge) { text }
     }
 }
 

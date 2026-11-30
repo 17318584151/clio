@@ -1,14 +1,5 @@
 import SwiftUI
 
-/// Where a pace readout should appear, in the card's own coordinates.
-private struct QuotaTip {
-    var text: Text
-    /// The filled edge of the bar it belongs to.
-    var x: CGFloat
-    /// The bar's bottom.
-    var y: CGFloat
-}
-
 /// The quota block: for each account, two rolling windows and an optional
 /// per-model allowance beneath the account's name and plan.
 ///
@@ -17,13 +8,6 @@ private struct QuotaTip {
 struct SubscriptionCard: View {
     @Environment(\.theme) private var theme
     var snapshots: [ToolSnapshot]
-
-    /// The readout is drawn over the whole card, in the card's coordinates.
-    @State private var tip: QuotaTip?
-    @State private var tipWidth: CGFloat = 0
-    @State private var cardWidth: CGFloat = 0
-
-    fileprivate static let space = "quotaCard"
 
     var body: some View {
         Card {
@@ -48,13 +32,11 @@ struct SubscriptionCard: View {
                 }
                 .frame(height: 22)
                 if let fiveHour = snapshot.fiveHour {
-                    QuotaRow(window: fiveHour, showsTokensWhenUnknown: snapshot.tool == .claudeCode,
-                             onTip: { tip = $0 })
+                    QuotaRow(window: fiveHour, showsTokensWhenUnknown: snapshot.tool == .claudeCode)
                 }
-                QuotaRow(window: snapshot.week, showsTokensWhenUnknown: snapshot.tool == .claudeCode,
-                         onTip: { tip = $0 })
+                QuotaRow(window: snapshot.week, showsTokensWhenUnknown: snapshot.tool == .claudeCode)
                 if let modelQuota = snapshot.modelQuota {
-                    QuotaRow(window: modelQuota, onTip: { tip = $0 })
+                    QuotaRow(window: modelQuota)
                 }
                 if snapshot.tool == .codex {
                     HStack {
@@ -69,28 +51,6 @@ struct SubscriptionCard: View {
                 }
             }
         }
-        .coordinateSpace(name: Self.space)
-        .background(
-            GeometryReader { geo in
-                Color.clear.onChange(of: geo.size.width, initial: true) { _, width in cardWidth = width }
-            }
-        )
-        .overlay(alignment: .topLeading) {
-            if let tip {
-                HoverTip(text: tip.text, arrowEdge: .top)
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.onChange(of: geo.size.width, initial: true) { _, width in
-                                tipWidth = width
-                            }
-                        }
-                    )
-                    .offset(x: min(max(0, tip.x - tipWidth / 2), max(0, cardWidth - tipWidth)),
-                            y: tip.y + 4)
-            }
-        }
-        // Above the cards that follow, so the last row's readout is not cut off.
-        .zIndex(tip == nil ? 0 : 1)
     }
 }
 
@@ -99,7 +59,6 @@ private struct QuotaRow: View {
     @Environment(\.panelIsOpen) private var panelIsOpen
     var window: QuotaWindow
     var showsTokensWhenUnknown = true
-    var onTip: (QuotaTip?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -132,34 +91,10 @@ private struct QuotaRow: View {
                             .frame(width: panelIsOpen && fraction > 0 ? max(3, geo.size.width * fraction) : 0)
                     }
                 }
-                // A 6pt bar is a small target; the hit area reaches past it
-                // without taking any more room in the card.
-                .contentShape(Rectangle().inset(by: -4))
-                .onContinuousHover { phase in
-                    guard case .active = phase, let fraction = window.fraction, let pace else {
-                        onTip(nil)
-                        return
-                    }
-                    let frame = geo.frame(in: .named(SubscriptionCard.space))
-                    onTip(QuotaTip(text: pace,
-                                   x: frame.minX + frame.width * fraction,
-                                   y: frame.maxY))
-                }
             }
             .frame(height: 6)
             .opacity(window.fraction == nil ? 0 : 1)
             .frame(height: window.fraction == nil ? 0 : 6)
         }
-    }
-
-    /// What the pace so far implies, or that the window resets first.
-    private var pace: Text? {
-        guard let projected = window.timeToExhaustion(), let resetsAt = window.resetsAt else { return nil }
-        guard projected < resetsAt.timeIntervalSinceNow else {
-            return Text("按当前速率在重置前不会耗尽")
-        }
-        return Text("按当前速率约 ")
-            + Text(Format.duration(projected)).fontWeight(.semibold)
-            + Text("后耗尽")
     }
 }

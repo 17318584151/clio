@@ -277,23 +277,6 @@ struct QuotaWindow {
     let used: Int
     let fraction: Double?
     let resetsAt: Date?
-    /// How long the window runs, which is what turns the pace so far into a
-    /// projection. Nil when the window's span isn't known.
-    var length: TimeInterval?
-
-    /// Time until the allowance would be spent at the pace so far. Nil when
-    /// there is nothing to project from — no utilisation, no boundary, or a
-    /// window that has only just opened.
-    func timeToExhaustion(now: Date = Date()) -> TimeInterval? {
-        guard let fraction, fraction > 0, fraction < 1,
-              let length, let resetsAt
-        else { return nil }
-        let remaining = resetsAt.timeIntervalSince(now)
-        guard remaining > 0 else { return nil }
-        let elapsed = length - remaining
-        guard elapsed > 300 else { return nil }
-        return elapsed * (1 - fraction) / fraction
-    }
 }
 
 /// Token usage over the selectable periods.

@@ -510,7 +510,7 @@ enum DashboardBuilder {
         guard let start else {
             // No window has opened since the reported reset, so nothing is used.
             return QuotaWindow(title: "5 小时", used: 0, fraction: ended == nil ? running?.fraction : 0,
-                               resetsAt: running?.resetsAt ?? ended, length: fiveHours)
+                               resetsAt: running?.resetsAt ?? ended)
         }
         let end = start.addingTimeInterval(fiveHours)
         let used = events
@@ -522,8 +522,7 @@ enum DashboardBuilder {
         return QuotaWindow(title: "5 小时",
                            used: used,
                            fraction: running?.fraction,
-                           resetsAt: running?.resetsAt ?? reported ?? ended,
-                           length: fiveHours)
+                           resetsAt: running?.resetsAt ?? reported ?? ended)
     }
 
     /// A model-scoped weekly allowance, reported alongside the two windows.
@@ -539,8 +538,7 @@ enum DashboardBuilder {
         return QuotaWindow(title: "\(scoped.displayName) 额度",
                            used: used,
                            fraction: scoped.fraction,
-                           resetsAt: scoped.resetsAt,
-                           length: 7 * 24 * 3600)
+                           resetsAt: scoped.resetsAt)
     }
 
     /// "Fable" matches `claude-fable-5-1`, so the row's token figure covers the
@@ -563,7 +561,6 @@ enum DashboardBuilder {
         return QuotaWindow(title: "本周",
                            used: used,
                            fraction: live?.fraction,
-                           resetsAt: live?.resetsAt,
-                           length: 7 * 24 * 3600)
+                           resetsAt: live?.resetsAt)
     }
 }
