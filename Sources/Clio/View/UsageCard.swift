@@ -30,24 +30,12 @@ struct UsageCard: View {
         return UsageDateRange(start: range.lowerBound, end: end, today: end, calendar: calendar).title()
     }
 
+    /// The day view leaves out idle hours, so a day that began late doesn't open on a long empty run.
     private var chartBuckets: [Bucket] {
         let buckets = usage.buckets[granularity] ?? []
         guard chartGranularity == .day else { return buckets }
-        // Today runs on to the current hour, so a quiet spell since the last use still shows.
-        let now = granularity == .day ? Calendar.current.component(.hour, from: Date()) : nil
-        return Self.activeHours(buckets, through: now)
-    }
-
-    /// A day's hours from its first use to its last (or to `hour`), at least
-    /// `minimum` long and starting on an even hour, so a day that began late
-    /// fills the chart instead of leaving most of it empty.
-    static func activeHours(_ buckets: [Bucket], through hour: Int?, minimum: Int = 8) -> [Bucket] {
-        guard let first = buckets.firstIndex(where: { $0.tokens > 0 }),
-              let last = buckets.lastIndex(where: { $0.tokens > 0 }) else { return buckets }
-        let end = min(buckets.count, max(last, hour ?? 0) + 1)
-        var start = max(0, min(first, end - minimum))
-        start -= start % 2
-        return Array(buckets[start..<min(buckets.count, max(end, start + minimum))])
+        let active = buckets.filter { $0.tokens > 0 }
+        return active.isEmpty ? buckets : active
     }
 
     /// The trend weighs the period so far against the one before, cut at the same point.
@@ -266,18 +254,11 @@ private struct UsageChart: View {
                 // bar from the height it had.
                 HStack(alignment: .bottom, spacing: spacing) {
                     ForEach(Array(buckets.enumerated()), id: \.offset) { index, bucket in
-                        ZStack(alignment: .bottom) {
-                            // An idle hour keeps a stub on the baseline, so the day reads as a row of slots.
-                            RoundedRectangle(cornerRadius: 1, style: .continuous)
-                                .fill(theme.track)
-                                .frame(height: 2)
-                                .opacity(granularity == .day && bucket.tokens == 0 ? 1 : 0)
-                            StackedBar(shares: tools.map { (theme.categorySeries($0), bucket.byTool[$0] ?? 0) },
-                                       height: max(0, 48 * CGFloat(bucket.tokens) / CGFloat(peak)))
-                        }
-                        .frame(maxWidth: 18)
-                        .opacity(hovered == nil || hovered == index ? 1 : 0.4)
-                        .frame(maxWidth: .infinity)
+                        StackedBar(shares: tools.map { (theme.categorySeries($0), bucket.byTool[$0] ?? 0) },
+                                   height: max(0, 48 * CGFloat(bucket.tokens) / CGFloat(peak)))
+                            .frame(maxWidth: 18)
+                            .opacity(hovered == nil || hovered == index ? 1 : 0.4)
+                            .frame(maxWidth: .infinity)
                     }
                 }
                 .animation(Motion.spring(Motion.bars, reduce: reduceMotion), value: granularity)
