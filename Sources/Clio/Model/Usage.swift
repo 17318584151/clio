@@ -272,6 +272,11 @@ struct ModelCall: Identifiable {
 
     var id: String { "\(source?.rawValue ?? "")|\(dedupeKey)" }
 
+    /// Output tokens per second over the whole request, first-token wait included.
+    var outputSpeed: Double? {
+        duration.map { Double(counts.output) / $0 }
+    }
+
     init(_ event: UsageEvent, prices: PriceTable) {
         timestamp = event.timestamp
         source = event.source

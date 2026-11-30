@@ -160,6 +160,10 @@ enum Format {
             : compact(value, fractionDigits: 1)
     }
 
+    static func callSpeed(_ value: Double?) -> String {
+        value.map { String(format: "%.0f t/s", $0) } ?? "—"
+    }
+
     /// Per-call spend, which is usually below a cent.
     static func callCost(_ value: Double?) -> String {
         guard let value, value < 1 else { return money(value) }
