@@ -14,7 +14,7 @@ struct MenuBarQuotaLabel: View {
     }
 
     static func usedPercent(_ usedFraction: Double?) -> Int? {
-        usedFraction.map { Int((min(1, max(0, $0)) * 100).rounded()) }
+        Theme.quotaPercent(usedFraction)
     }
 
     var body: some View {
@@ -70,10 +70,6 @@ struct MenuBarQuotaLabel: View {
     }
 
     private func color(for used: Int?) -> Color {
-        guard let used else { return foreground.opacity(0.5) }
-        if used >= 75 { return Color(hex: 0xFF453A) }
-        if used >= 50 { return Color(hex: 0xFF9F0A) }
-        if used >= 25 { return Color(hex: 0xFFD60A) }
-        return foreground
+        (isDark ? Theme.dark : Theme.light).quotaColor(percent: used, fallback: foreground.opacity(0.5))
     }
 }

@@ -29,33 +29,44 @@ enum MenuBarQuotaTests {
                                               isDark: true, showsPercentages: false),
                             background: .black)
         for (used, y) in [(0.30, fiveHourY), (0.12, weekY)] {
-            let filled = color(bitmap, fraction: used - 0.04, y: y).redComponent
-            let gap = color(bitmap, fraction: used + 0.04, y: y).redComponent
-            guard filled > 0.8, gap < 0.4 else {
+            let filled = color(bitmap, fraction: used - 0.04, y: y).greenComponent
+            let gap = color(bitmap, fraction: used + 0.04, y: y).greenComponent
+            guard filled > 0.7, gap < 0.4 else {
                 print("\(Int(used * 100))% used bar is inaccurate: filled=\(filled), gap=\(gap)")
                 exit(1)
             }
         }
         for isDark in [false, true] {
             let cases: [(used: Int, hex: UInt32)] = [
-                (24, isDark ? 0xF5F5F7 : 0x1D1D1F),
-                (25, 0xFFD60A), (49, 0xFFD60A),
-                (50, 0xFF9F0A), (74, 0xFF9F0A),
-                (75, 0xFF453A), (92, 0xFF453A), (100, 0xFF453A),
+                (0, isDark ? 0x30D158 : 0x28B446), (19, isDark ? 0x30D158 : 0x28B446),
+                (20, isDark ? 0xA3E635 : 0x82C91E), (39, isDark ? 0xA3E635 : 0x82C91E),
+                (40, isDark ? 0xFFD60A : 0xE5B400), (59, isDark ? 0xFFD60A : 0xE5B400),
+                (60, isDark ? 0xFF9F0A : 0xFF8C00), (79, isDark ? 0xFF9F0A : 0xFF8C00),
+                (80, isDark ? 0xFF453A : 0xFF3B30), (100, isDark ? 0xFF453A : 0xFF3B30),
             ]
             for (used, hex) in cases {
                 let usedFraction = Double(used) / 100
+                // For 0% the fill width is 0, so test 0% via Theme.quotaColor and sample bar pixels when > 0.
+                let theme = isDark ? Theme.dark : Theme.light
+                if used == 0 {
+                    guard theme.quotaColor(0.0) == theme.quotaSteps[0] else {
+                        print("Theme 0% quota color mismatch: dark=\(isDark)")
+                        exit(1)
+                    }
+                    continue
+                }
                 let colors = render(MenuBarQuotaLabel(fiveHourFraction: usedFraction, weekFraction: usedFraction,
                                                       isDark: isDark, showsPercentages: false),
                                     background: isDark ? .black : .white)
                 let expected = [Double((hex >> 16) & 0xFF) / 255,
                                 Double((hex >> 8) & 0xFF) / 255,
                                 Double(hex & 0xFF) / 255]
+                let sample = min(0.15, usedFraction / 2)
                 for y in [fiveHourY, weekY] {
-                    let actual = color(colors, fraction: 0.15, y: y)
+                    let actual = color(colors, fraction: sample, y: y)
                     let components = [actual.redComponent, actual.greenComponent, actual.blueComponent]
                     guard zip(components, expected).allSatisfy({ abs($0 - $1) < 0.1 }) else {
-                        print("Quota bar color is incorrect: dark=\(isDark), used=\(used), y=\(y)")
+                        print("Quota bar color is incorrect: dark=\(isDark), used=\(used), y=\(y), actual=\(components), expected=\(expected)")
                         exit(1)
                     }
                 }

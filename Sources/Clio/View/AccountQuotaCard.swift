@@ -23,12 +23,9 @@ struct AccountQuotaCard: View {
                 CardTitle(text: "账号额度")
                     .help(latestUpdate.map { "最近一份额度数据获取于 \(Format.stamp($0))；各账号的更新时间见下方" } ?? "暂无额度数据")
                 Spacer()
-                ForEach([("5 小时", theme.fiveHourSeries), ("本周", theme.weekSeries)], id: \.0) { title, color in
-                    HStack(spacing: 4) {
-                        Circle().fill(color).frame(width: 5, height: 5)
-                        Text(title)
-                    }
-                    .frame(width: Self.meterWidth, alignment: .trailing)
+                ForEach(["5 小时", "本周"], id: \.self) { title in
+                    Text(title)
+                        .frame(width: Self.meterWidth, alignment: .trailing)
                 }
             }
             .font(.system(size: 10, weight: .medium))
@@ -96,8 +93,8 @@ private struct AccountQuotaRow: View {
                 meta.frame(height: 14)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            meter(\.fiveHour, color: theme.fiveHourSeries)
-            meter(\.sevenDay, color: theme.weekSeries)
+            meter(\.fiveHour)
+            meter(\.sevenDay)
         }
         .frame(height: AccountQuotaCard.rowHeight)
         .contentShape(Rectangle())
@@ -225,15 +222,15 @@ private struct AccountQuotaRow: View {
     }
 
     /// One window's column: the used share, its bar, and the time left until it resets.
-    private func meter(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>, color base: Color) -> some View {
+    private func meter(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> some View {
         let reset = reading.resetDate(window)
         let used = reading.fraction(window)
-        let color = theme.quotaColor(used, base: base)
+        let color = theme.quotaColor(used)
         return VStack(alignment: .trailing, spacing: 4) {
             Text(used.map(Format.percent) ?? "—")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
                 // Colour stays on the bar; the figure takes it only as a warning.
-                .foregroundStyle(used == nil ? theme.textTertiary : (used ?? 0) >= 0.6 ? color : theme.textPrimary)
+                .foregroundStyle(used == nil ? theme.textTertiary : Theme.isQuotaWarning(used) ? color : theme.textPrimary)
                 .frame(height: 15)
             GeometryReader { geometry in
                 Capsule().fill(used == nil ? theme.track : color.opacity(0.18))
