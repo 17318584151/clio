@@ -66,7 +66,7 @@ private struct SummaryCard: View {
                         if let unit {
                             Text(unit)
                                 .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(theme.textPrimary)
+                                .foregroundStyle(theme.textSecondary)
                         }
                     }
                     .lineLimit(1)
@@ -94,26 +94,44 @@ private struct Sparkline: View {
 
     var body: some View {
         let points = points()
+        let line = curvePath(points)
         ZStack(alignment: .topLeading) {
-            Path { path in
-                guard let first = points.first else { return }
-                path.move(to: first)
-                // Through the midpoints, which rounds the corners the way the
-                // curve is drawn rather than joining raw samples.
-                for (a, b) in zip(points, points.dropFirst()) {
-                    path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a)
-                }
-                if let last = points.last { path.addLine(to: last) }
+            if let area = areaPath(points, line: line) {
+                area.fill(LinearGradient(colors: [theme.cost.opacity(0.22), theme.cost.opacity(0)],
+                                         startPoint: .top, endPoint: .bottom))
             }
-            .stroke(theme.cost, style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round))
+            line
+                .stroke(theme.cost, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
             if let last = points.last {
                 Circle()
                     .fill(theme.cost)
-                    .frame(width: 6, height: 6)
-                    .offset(x: last.x - 3, y: last.y - 3)
+                    .frame(width: 5.5, height: 5.5)
+                    .offset(x: last.x - 2.75, y: last.y - 2.75)
             }
         }
         .frame(width: size.width, height: size.height)
+    }
+
+    private func areaPath(_ points: [CGPoint], line: Path) -> Path? {
+        guard let first = points.first, let last = points.last else { return nil }
+        var area = line
+        area.addLine(to: CGPoint(x: last.x, y: size.height))
+        area.addLine(to: CGPoint(x: first.x, y: size.height))
+        area.closeSubpath()
+        return area
+    }
+
+    private func curvePath(_ points: [CGPoint]) -> Path {
+        Path { path in
+            guard let first = points.first else { return }
+            path.move(to: first)
+            // Through the midpoints, which rounds the corners the way the
+            // curve is drawn rather than joining raw samples.
+            for (a, b) in zip(points, points.dropFirst()) {
+                path.addQuadCurve(to: CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), control: a)
+            }
+            if let last = points.last { path.addLine(to: last) }
+        }
     }
 
     private func points() -> [CGPoint] {

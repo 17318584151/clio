@@ -87,94 +87,97 @@ struct UsageCard: View {
 
     var body: some View {
         Card {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    CardTitle(text: "Token 用量")
-                    Spacer(minLength: 8)
-                    UsageDatePicker(granularity: $granularity, customRange: customRange, isPresented: isDatePickerPresented)
-                }
-                Text(periodTitle)
-                    .font(.system(size: 10))
-                    .monospacedDigit()
-                    .foregroundStyle(theme.textTertiary)
-                    .accessibilityIdentifier("date-range-applied")
-            }
-
-            // Last baseline, not first: the spend column has a caption line
-            // above its figure, and it is the figure that lines up.
-            HStack(alignment: .lastTextBaseline, spacing: 8) {
-                RollingNumber(value: Double(counts.total)) { Format.usageHeadline(Int($0.rounded())) }
-                    .animation(Motion.spring(Motion.figures, reduce: reduceMotion), value: granularity)
-                    .font(.system(size: 28, weight: .semibold))
-                    .kerning(-0.6)
-                    .monospacedDigit()
-                    .foregroundStyle(theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.55)
-                    // Takes its full size before the row's spacer does; without
-                    // this the headline is scaled down and its baseline drifts
-                    // off the trend badge beside it.
-                    .layoutPriority(1)
-                    .hoverTip(split({ $0.total }, requiresDetails: false), alignment: .topLeading)
-                if granularity != .custom {
-                    TrendBadge(change: usage.tokenTrend(granularity))
-                        .opacity(isTrendShown ? 1 : 0)
-                        .hoverTip(isEnabled: true, alignment: .topLeading) {
-                            TipTable(title: "对比\(Self.comparedPeriod(granularity))",
-                                     total: Format.compact(usage.previousTotals[granularity] ?? 0))
-                        }
-                }
-                // The spend group sits against the right edge, as drawn. The
-                // caption keeps to that edge too, so a counting figure beneath
-                // it doesn't carry it sideways.
-                Spacer(minLength: 8)
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text("Est.cost")
-                        .font(.system(size: 11))
-                        .foregroundStyle(theme.textTertiary)
-                        .frame(height: 14)
-                    let cost = usage.costs[granularity]
-                    RollingNumber(value: cost ?? 0) { cost == nil && hasDetails ? "-" : Format.money(cost == nil ? nil : $0) }
-                        .animation(Motion.spring(Motion.figures, reduce: reduceMotion), value: granularity)
-                        .font(.system(size: 14, weight: .semibold))
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        CardTitle(text: "Token 用量")
+                        Spacer(minLength: 8)
+                        UsageDatePicker(granularity: $granularity, customRange: customRange, isPresented: isDatePickerPresented)
+                    }
+                    Text(periodTitle)
+                        .font(.system(size: 10))
                         .monospacedDigit()
-                        .foregroundStyle(theme.cost)
+                        .foregroundStyle(theme.textTertiary)
+                        .accessibilityIdentifier("date-range-applied")
+                }
+
+                // Last baseline, not first: the spend column has a caption line
+                // above its figure, and it is the figure that lines up.
+                HStack(alignment: .lastTextBaseline, spacing: 8) {
+                    RollingNumber(value: Double(counts.total)) { Format.usageHeadline(Int($0.rounded())) }
+                        .animation(Motion.spring(Motion.figures, reduce: reduceMotion), value: granularity)
+                        .font(.system(size: 28, weight: .semibold))
+                        .kerning(-0.6)
+                        .monospacedDigit()
+                        .foregroundStyle(theme.textPrimary)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                        // Takes its full size before the row's spacer does; without
+                        // this the headline is scaled down and its baseline drifts
+                        // off the trend badge beside it.
+                        .layoutPriority(1)
+                        .hoverTip(split({ $0.total }, requiresDetails: false), alignment: .topLeading)
+                    if granularity != .custom {
+                        TrendBadge(change: usage.tokenTrend(granularity))
+                            .opacity(isTrendShown ? 1 : 0)
+                            .hoverTip(isEnabled: true, alignment: .topLeading) {
+                                TipTable(title: "对比\(Self.comparedPeriod(granularity))",
+                                         total: Format.compact(usage.previousTotals[granularity] ?? 0))
+                            }
+                    }
+                    // The spend group sits against the right edge, as drawn. The
+                    // caption keeps to that edge too, so a counting figure beneath
+                    // it doesn't carry it sideways.
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 1) {
+                        Text("预计花费")
+                            .font(.system(size: 10))
+                            .foregroundStyle(theme.textTertiary)
+                            .frame(height: 13)
+                        let cost = usage.costs[granularity]
+                        RollingNumber(value: cost ?? 0) { cost == nil && hasDetails ? "-" : Format.money(cost == nil ? nil : $0) }
+                            .animation(Motion.spring(Motion.figures, reduce: reduceMotion), value: granularity)
+                            .font(.system(size: 14, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(theme.cost)
+                            .lineLimit(1)
+                    }
+                    .fixedSize()
+                    .hoverTip(costSplit, alignment: .topTrailing)
                 }
-                .fixedSize()
-                .hoverTip(costSplit, alignment: .topTrailing)
-            }
-            .frame(height: 34)
-            // The caption above the spend figure reaches higher than the row
-            // was drawn for; without this it touches the period switch.
-            .padding(.top, 4)
-            .onChange(of: granularity) { old, new in
-                trendReveal?.cancel()
-                guard !reduceMotion else { return }
-                let delay = Self.countSettleTime(from: usage.totals[old]?.total ?? 0,
-                                                 to: usage.totals[new]?.total ?? 0)
-                // A count that never changes width leaves the badge in place.
-                guard delay > 0 else {
-                    isTrendShown = true
-                    return
-                }
-                isTrendShown = false
-                trendReveal = Task { @MainActor in
-                    try? await Task.sleep(for: .seconds(delay))
-                    guard !Task.isCancelled else { return }
-                    withAnimation(.easeOut(duration: 0.2)) { isTrendShown = true }
+                .frame(height: 34)
+                .onChange(of: granularity) { old, new in
+                    trendReveal?.cancel()
+                    guard !reduceMotion else { return }
+                    let delay = Self.countSettleTime(from: usage.totals[old]?.total ?? 0,
+                                                     to: usage.totals[new]?.total ?? 0)
+                    // A count that never changes width leaves the badge in place.
+                    guard delay > 0 else {
+                        isTrendShown = true
+                        return
+                    }
+                    isTrendShown = false
+                    trendReveal = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(delay))
+                        guard !Task.isCancelled else { return }
+                        withAnimation(.easeOut(duration: 0.2)) { isTrendShown = true }
+                    }
                 }
             }
 
-            HStack(spacing: 6) {
+            HStack(spacing: 0) {
                 StatColumn(title: "输入", value: hasDetails ? Format.compactNarrow(counts.input) : "—")
                     .hoverTip(split { $0.input }, alignment: .topLeading)
+                Spacer(minLength: 6)
                 StatColumn(title: "输出", value: hasDetails ? Format.compactNarrow(counts.output) : "—")
                     .hoverTip(split { $0.output }, alignment: .topLeading)
+                Spacer(minLength: 6)
                 StatColumn(title: "缓存读", value: hasDetails ? Format.compactNarrow(counts.cacheRead) : "—")
                     .hoverTip(split { $0.cacheRead }, alignment: .topLeading)
+                Spacer(minLength: 6)
                 StatColumn(title: "缓存写", value: hasDetails ? Format.compactNarrow(counts.cacheWrite) : "—")
                     .hoverTip(split { $0.cacheWrite }, alignment: .topLeading)
+                Spacer(minLength: 6)
                 // Right-aligned so the row ends on the card's edge, level with
                 // the spend figure above it.
                 StatColumn(title: "缓存命中", value: hasDetails ? Self.cacheHitRate(counts) : "—", tint: theme.cost,
@@ -255,7 +258,7 @@ private struct UsageChart: View {
                 HStack(alignment: .bottom, spacing: spacing) {
                     ForEach(Array(buckets.enumerated()), id: \.offset) { index, bucket in
                         StackedBar(shares: tools.map { (theme.categorySeries($0), bucket.byTool[$0] ?? 0) },
-                                   height: max(0, 48 * CGFloat(bucket.tokens) / CGFloat(peak)))
+                                   height: bucket.tokens > 0 ? max(2.5, 48 * CGFloat(bucket.tokens) / CGFloat(peak)) : 0)
                             .frame(maxWidth: 18)
                             .opacity(hovered == nil || hovered == index ? 1 : 0.4)
                             .frame(maxWidth: .infinity)
@@ -368,21 +371,25 @@ private struct StackedBar: View {
     private let gap: CGFloat = 1
 
     var body: some View {
-        let filled = shares.filter { $0.tokens > 0 }.count
-        let usable = max(0, height - gap * CGFloat(max(0, filled - 1)))
         let total = CGFloat(max(1, shares.reduce(0) { $0 + $1.tokens }))
+        let visibleGapCount = shares.enumerated().filter { index, share in
+            let proportional = height * CGFloat(share.tokens) / total
+            return proportional >= 1.5 && shares[..<index].contains { height * CGFloat($0.tokens) / total >= 1.5 }
+        }.count
+        let usable = max(0, height - gap * CGFloat(visibleGapCount))
         VStack(spacing: 0) {
             // Every share keeps its place, empty or not, so heights animate
             // from where they were when the period changes.
             ForEach(Array(shares.enumerated()).reversed(), id: \.offset) { index, share in
+                let segment = usable * CGFloat(share.tokens) / total
                 Rectangle()
                     .fill(share.color)
-                    .frame(height: usable * CGFloat(share.tokens) / total)
-                let below = shares[..<index].contains { $0.tokens > 0 }
-                Color.clear.frame(height: share.tokens > 0 && below ? gap : 0)
+                    .frame(height: segment)
+                let below = shares[..<index].contains { height * CGFloat($0.tokens) / total >= 1.5 }
+                Color.clear.frame(height: segment >= 1.5 && below ? gap : 0)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 1.5, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 2, style: .continuous))
     }
 }
 
@@ -423,7 +430,28 @@ struct ModelBreakdownCard: View {
 
     private var ordered: [ModelUsage] { models.sorted { weight($0) > weight($1) } }
     private var visibleModels: [ModelUsage] { isExpanded ? ordered : Array(ordered.prefix(5)) }
-    private var total: Double { max(0.01, ordered.reduce(0) { $0 + weight($1) }) }
+
+    /// Distributes bar width proportionally while enforcing a minimum width for
+    /// tiny tail slices so the total always fits the capsule exactly.
+    private static func segmentWidths(weights: [Double], totalWidth: CGFloat, gap: CGFloat, minWidth: CGFloat) -> [CGFloat] {
+        guard !weights.isEmpty else { return [] }
+        let usable = max(0, totalWidth - gap * CGFloat(weights.count - 1))
+        let total = max(0.01, weights.reduce(0, +))
+        let floor = min(minWidth, usable / CGFloat(weights.count))
+        var widths = weights.map { max(floor, usable * CGFloat($0 / total)) }
+        let overflow = widths.reduce(0, +) - usable
+        if overflow > 0 {
+            let slack = widths.reduce(0) { $0 + max(0, $1 - floor) }
+            if slack > 0 {
+                for index in widths.indices {
+                    let spare = max(0, widths[index] - floor)
+                    let trim = min(spare, overflow * spare / slack)
+                    widths[index] -= trim
+                }
+            }
+        }
+        return widths
+    }
 
     var body: some View {
         Card(spacing: 8) {
@@ -457,16 +485,18 @@ struct ModelBreakdownCard: View {
             } else {
                 GeometryReader { geo in
                     // Square-ended segments inside a rounded track: only the track's
-                    // own ends are round, and the 2pt gaps show the track through.
+                    // own ends are round, and thin gaps keep tiny tail slices legible.
                     let shown = ordered.filter { basis == .tokens || $0.cost != nil }
-                    let usable = max(0, geo.size.width - 2 * CGFloat(max(0, shown.count - 1)))
+                    let gap: CGFloat = 1.5
+                    let widths = Self.segmentWidths(weights: shown.map(weight), totalWidth: geo.size.width,
+                                                    gap: gap, minWidth: 3)
                     ZStack(alignment: .leading) {
                         Capsule().fill(theme.shareTrack)
-                        HStack(spacing: 2) {
-                            ForEach(shown) { model in
+                        HStack(spacing: gap) {
+                            ForEach(Array(zip(shown, widths)), id: \.0.id) { model, width in
                                 Rectangle()
                                     .fill(color(model))
-                                    .frame(width: max(1, usable * weight(model) / total))
+                                    .frame(width: width)
                             }
                         }
                     }
@@ -504,11 +534,11 @@ struct ModelBreakdownCard: View {
                             .foregroundStyle(basis == .cost ? theme.textPrimary : theme.textSecondary)
                             .frame(width: 48, alignment: .trailing)
                         Text(Format.outputSpeed(model.outputSpeed))
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .monospacedDigit()
                             .foregroundStyle(theme.textSecondary)
                             .lineLimit(1)
-                            .frame(width: 44, alignment: .trailing)
+                            .frame(width: 48, alignment: .trailing)
                     }
                     .frame(height: 17)
                     .modelCallsPopover(model, period: granularity.title, color: color(model))

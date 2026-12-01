@@ -15,9 +15,10 @@ struct AccountQuotaCard: View {
     static let meterWidth: CGFloat = 54
     private static let rowGap: CGFloat = 15
     static let highlightOverhang: CGFloat = 5
+    static let highlightHorizontalOverhang: CGFloat = 6
 
     var body: some View {
-        Card(spacing: 5) {
+        Card(spacing: 7) {
             // The window names head their columns once instead of repeating in every row.
             HStack(spacing: 10) {
                 CardTitle(text: "账号额度")
@@ -47,9 +48,11 @@ struct AccountQuotaCard: View {
                                         switchError: switchErrors[reading.id]) { onSwitch(reading.account) }
                     }
                 }
-                // Room for the hover highlight, which reaches past the first and last rows.
+                // Room for the hover highlight on all sides so the scroll view doesn't clip it.
+                .padding(.horizontal, Self.highlightHorizontalOverhang)
                 .padding(.vertical, Self.highlightOverhang)
             }
+            .padding(.horizontal, -Self.highlightHorizontalOverhang)
             // Six accounts fit without scrolling.
             .frame(height: Self.listHeight(rows: min(accounts.count, 6)))
         }
@@ -100,8 +103,9 @@ private struct AccountQuotaRow: View {
         .contentShape(Rectangle())
         .background {
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(theme.textPrimary.opacity(canSwitch && isHovering ? 0.04 : 0))
-                .padding(.horizontal, -6).padding(.vertical, -AccountQuotaCard.highlightOverhang)
+                .fill(theme.textPrimary.opacity(canSwitch && isHovering ? 0.05 : 0))
+                .padding(.horizontal, -AccountQuotaCard.highlightHorizontalOverhang)
+                .padding(.vertical, -AccountQuotaCard.highlightOverhang)
         }
         .onHover { isHovering = $0 }
         .help(details)
@@ -233,7 +237,7 @@ private struct AccountQuotaRow: View {
                 .foregroundStyle(used == nil ? theme.textTertiary : Theme.isQuotaWarning(used) ? color : theme.textPrimary)
                 .frame(height: 15)
             GeometryReader { geometry in
-                Capsule().fill(used == nil ? theme.track : color.opacity(0.18))
+                Capsule().fill(theme.track)
                     .overlay(alignment: .leading) {
                         Capsule()
                             .fill(color)

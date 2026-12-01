@@ -295,7 +295,7 @@ struct StatColumn: View {
                 .minimumScaleFactor(0.8)
                 .frame(height: 17, alignment: .top)
         }
-        .frame(maxWidth: .infinity, alignment: alignment == .trailing ? .trailing : .leading)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
