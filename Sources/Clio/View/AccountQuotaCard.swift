@@ -217,8 +217,11 @@ private struct AccountQuotaRow: View {
         else if reading.account.tool != .codex {
             lines.append("在设置中接入状态栏后，运行 \(reading.account.tool == .antigravity ? "agy" : "Claude Code") 即可更新")
         }
+        let now = Date()
         for (title, window) in [("5 小时", \RateLimitSnapshot.fiveHour), ("本周", \.sevenDay)] {
-            if let reset = reading.resetDate(window) { lines.append("\(title)重置于 \(Format.stamp(reset))") }
+            if let reset = reading.resetDate(window, now: now), reset > now {
+                lines.append("\(title)重置于 \(Format.stamp(reset))")
+            }
         }
         if let count = reading.remainingResets { lines.append("剩余重置次数 \(count) 次") }
         lines.append(reading.account.directory.path)
@@ -227,7 +230,8 @@ private struct AccountQuotaRow: View {
 
     /// One window's column: the used share, its bar, and the time left until it resets.
     private func meter(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> some View {
-        let reset = reading.resetDate(window)
+        let now = Date()
+        let reset = reading.resetDate(window, now: now)
         let used = reading.fraction(window)
         let color = theme.quotaColor(used)
         return VStack(alignment: .trailing, spacing: 4) {
@@ -241,16 +245,23 @@ private struct AccountQuotaRow: View {
                     .overlay(alignment: .leading) {
                         Capsule()
                             .fill(color)
-                            .frame(width: used.map { max(3, geometry.size.width * $0) } ?? 0)
+                            .frame(width: used.map { $0 > 0 ? max(3, geometry.size.width * $0) : 0 } ?? 0)
                     }
             }
             .frame(height: 3)
-            Text(reset.map { $0 > Date() ? Format.duration($0.timeIntervalSinceNow) : "待更新" } ?? "未知")
+            Text(Self.resetLabel(for: window, reset: reset, used: used, now: now))
                 .foregroundStyle(theme.textSecondary)
                 .font(.system(size: 9)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(width: AccountQuotaCard.meterWidth)
+    }
+
+    private static func resetLabel(for window: KeyPath<RateLimitSnapshot, RateLimitWindow?>,
+                                   reset: Date?, used: Double?, now: Date) -> String {
+        if let reset, reset > now { return Format.duration(reset.timeIntervalSince(now)) }
+        if used != nil { return window == \.fiveHour ? "5小时后更新" : "7天后更新" }
+        return reset != nil ? "待更新" : "未知"
     }
 }
 
@@ -258,8 +269,6 @@ private struct AccountQuotaRow: View {
 extension AccountQuota {
     /// The used share of one window as shown in the card and the menu bar.
     func fraction(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>) -> Double? {
-        quota?[keyPath: window].flatMap {
-            displayedFraction($0, codexQueryInterval: Preferences.shared.codexQuotaInterval)
-        }
+        displayedFraction(window, codexQueryInterval: Preferences.shared.codexQuotaInterval)
     }
 }

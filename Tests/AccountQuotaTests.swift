@@ -162,7 +162,7 @@ enum AccountQuotaTests {
 
         var staleAgy = agyQuota
         staleAgy.quota?.updatedAt = .distantPast
-        precondition(staleAgy.displayedFraction(staleAgy.quota!.fiveHour!, codexQueryInterval: 900) == 0.25,
+        precondition(staleAgy.displayedFraction(\.fiveHour, codexQueryInterval: 900) == 0.25,
                      "pushed agy quota holds until its window resets")
 
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -171,26 +171,41 @@ enum AccountQuotaTests {
                 fiveHour: RateLimitWindow(usedPercentage: 25, resetsAt: now.addingTimeInterval(-3600)),
                 sevenDay: RateLimitWindow(usedPercentage: 40, resetsAt: now.addingTimeInterval(86400)),
                 modelScoped: []), status: "本地缓存")
-        precondition(oldQuota.displayedFraction(oldQuota.quota!.sevenDay!, now: now, codexQueryInterval: 900) == 0.4,
+        precondition(oldQuota.displayedFraction(\.sevenDay, now: now, codexQueryInterval: 900) == 0.4,
                      "Claude keeps old percentages until the window resets")
-        precondition(oldQuota.displayedFraction(oldQuota.quota!.fiveHour!, now: now, codexQueryInterval: 900) == nil,
-                     "an expired window is cleared without requesting an update")
+        precondition(oldQuota.displayedFraction(\.fiveHour, now: now, codexQueryInterval: 900) == 0,
+                     "an expired 5-hour window resets to 0%")
+        var missingFiveHour = oldQuota
+        missingFiveHour.quota?.fiveHour = nil
+        precondition(missingFiveHour.displayedFraction(\.fiveHour, now: now, codexQueryInterval: 900) == 0,
+                     "an unstarted 5-hour window on a known account shows 0%")
+        missingFiveHour.quota?.fiveHour = RateLimitWindow()
+        precondition(missingFiveHour.displayedFraction(\.fiveHour, now: now, codexQueryInterval: 900) == 0,
+                     "an empty 5-hour window on a known account shows 0%")
         let week: TimeInterval = 7 * 86400
         var lapsed = oldQuota
         lapsed.quota?.sevenDay?.resetsAt = now.addingTimeInterval(-2 * week - 3600)
+        precondition(lapsed.displayedFraction(\.sevenDay, now: now, codexQueryInterval: 900) == 0,
+                     "an expired weekly window resets to 0%")
         precondition(lapsed.resetDate(\.sevenDay, now: now) == now.addingTimeInterval(week - 3600),
                      "a passed Claude weekly reset rolls forward to the next week")
         precondition(lapsed.resetDate(\.fiveHour, now: now) == now.addingTimeInterval(-3600),
                      "the 5-hour window starts with use, so its passed reset is not projected")
         var codexQuota = oldQuota
         codexQuota.account = accounts.first { $0.tool == .codex }!
-        precondition(codexQuota.displayedFraction(oldQuota.quota!.sevenDay!, now: now, codexQueryInterval: 900) == nil,
+        precondition(codexQuota.displayedFraction(\.sevenDay, now: now, codexQueryInterval: 900) == nil,
                      "Codex readings still lapse after two query intervals")
         codexQuota.quota = lapsed.quota
         precondition(codexQuota.resetDate(\.sevenDay, now: now) == lapsed.quota?.sevenDay?.resetsAt,
                      "Codex weekly windows are not projected")
-        precondition(oldQuota.displayedFraction(RateLimitWindow(), now: now, codexQueryInterval: 900) == nil,
-                     "a genuinely missing percentage remains unknown")
+        var missingSevenDay = oldQuota
+        missingSevenDay.quota?.sevenDay = RateLimitWindow()
+        precondition(missingSevenDay.displayedFraction(\.sevenDay, now: now, codexQueryInterval: 900) == nil,
+                     "a genuinely missing weekly percentage remains unknown")
+        var noQuota = oldQuota
+        noQuota.quota = nil
+        precondition(noQuota.displayedFraction(\.fiveHour, now: now, codexQueryInterval: 900) == nil,
+                     "an account without any quota data remains unknown")
         var missing = claude("second", 4)
         missing.removeValue(forKey: "cachedUsageUtilization")
         try write(second.profile, missing)

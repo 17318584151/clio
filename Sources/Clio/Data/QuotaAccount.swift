@@ -91,12 +91,21 @@ struct AccountQuota: Identifiable {
     var id: String { account.id }
 
     /// Pushed and cached quotas arrive only while the tool runs, so they hold until
-    /// their window resets. Codex readings also lapse after two query intervals.
-    func displayedFraction(_ window: RateLimitWindow, now: Date = Date(), codexQueryInterval: TimeInterval) -> Double? {
-        guard window.isCurrent(at: now) else { return nil }
-        guard account.tool == .codex else { return window.fraction }
-        let valid = quota.map { now.timeIntervalSince($0.updatedAt) < codexQueryInterval * 2 } ?? false
-        return valid ? window.fraction : nil
+    /// their window resets; expired windows and unstarted 5-hour windows show 0%.
+    /// Codex readings lapse after two query intervals.
+    func displayedFraction(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>,
+                           now: Date = Date(), codexQueryInterval: TimeInterval) -> Double? {
+        guard let quota else { return nil }
+        if account.tool == .codex {
+            guard now.timeIntervalSince(quota.updatedAt) < codexQueryInterval * 2,
+                  let value = quota[keyPath: window] else { return nil }
+            return value.isCurrent(at: now) ? value.fraction : 0
+        }
+        guard let value = quota[keyPath: window] else {
+            return window == \.fiveHour ? 0 : nil
+        }
+        guard value.isCurrent(at: now) else { return 0 }
+        return value.fraction ?? (window == \.fiveHour ? 0 : nil)
     }
 
     /// Claude's weekly allowance resets at the same time every week, so a passed
