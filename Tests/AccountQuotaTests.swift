@@ -153,6 +153,12 @@ enum AccountQuotaTests {
                                       agy.id: .init(agent: "antigravity", account: "agy-id")],
                      "each shown login maps to the first Orca account for it; unknown logins are left out")
         precondition(orca.active == [second.id, agy.id], "Orca's active Claude and agy accounts are marked")
+        precondition(orca.canSwitch(to: primary.id) && !orca.canSwitch(to: second.id) && !orca.canSwitch(to: agy.id),
+                     "switching is enabled only for inactive accounts when the agent has multiple targets")
+        var singleAgy = orca
+        singleAgy.active.remove(agy.id)
+        precondition(!singleAgy.canSwitch(to: agy.id),
+                     "a lone account for an agent cannot be switched to even if Orca reports no active account")
         let systemActive = OrcaAccounts.parse(try orcaList(claudeActive: nil), accounts: rows, identify: identify)
         precondition(systemActive?.active == [primary.id, agy.id], "no active managed account means the system login")
         let copyActive = OrcaAccounts.parse(try orcaList(claudeActive: "copy-id"), accounts: rows, identify: identify)

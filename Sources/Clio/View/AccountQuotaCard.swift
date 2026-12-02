@@ -43,7 +43,7 @@ struct AccountQuotaCard: View {
                         AccountQuotaRow(reading: reading, isQuerying: queryingAccountIDs.contains(reading.id),
                                         isOrca: isActive,
                                         subscriptionStart: subscriptionStarts[reading.id],
-                                        canSwitch: !isActive && orca?.targets[reading.id] != nil,
+                                        canSwitch: orca?.canSwitch(to: reading.id) == true,
                                         isSwitching: switchingAccountID == reading.id,
                                         switchError: switchErrors[reading.id]) { onSwitch(reading.account) }
                     }

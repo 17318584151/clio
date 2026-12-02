@@ -15,6 +15,13 @@ struct OrcaAccounts: Equatable {
     /// Clio accounts Orca currently launches with.
     var active: Set<String> = []
 
+    /// Switching only applies when at least two accounts exist for the same agent
+    /// and this one is not already active.
+    func canSwitch(to accountID: String) -> Bool {
+        guard !active.contains(accountID), let target = targets[accountID] else { return false }
+        return targets.values.filter { $0.agent == target.agent }.count > 1
+    }
+
     static var executable: URL? {
         ["/Applications/Orca.app", "\(NSHomeDirectory())/Applications/Orca.app"]
             .map { URL(fileURLWithPath: "\($0)/Contents/Resources/bin/orca") }
