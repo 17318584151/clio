@@ -171,12 +171,6 @@ struct Theme {
         fraction.map { Int((min(1, max(0, $0)) * 100).rounded()) }
     }
 
-    /// Whether a quota window has reached the warning tiers (60% and above).
-    static func isQuotaWarning(_ fraction: Double?) -> Bool {
-        guard let percent = quotaPercent(fraction) else { return false }
-        return percent >= 60
-    }
-
     /// Bar and label color for a quota window, stepped every 20% from green to red.
     func quotaColor(percent: Int?, fallback: Color? = nil) -> Color {
         guard let percent else { return fallback ?? track }

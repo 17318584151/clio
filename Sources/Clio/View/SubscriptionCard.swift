@@ -72,7 +72,7 @@ private struct QuotaRow: View {
                          ?? (showsTokensWhenUnknown ? Format.compact(window.used) : "未知"))
                         .font(.system(size: 12, weight: .semibold))
                         .monospacedDigit()
-                        .foregroundStyle(Theme.isQuotaWarning(window.fraction) ? theme.quotaColor(window.fraction) : theme.textPrimary)
+                        .foregroundStyle(window.fraction.map { theme.quotaColor($0) } ?? theme.textPrimary)
                     Text(Format.reset(window.resetsAt))
                         .font(.system(size: 11))
                         .monospacedDigit()

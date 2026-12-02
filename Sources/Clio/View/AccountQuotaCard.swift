@@ -237,8 +237,7 @@ private struct AccountQuotaRow: View {
         return VStack(alignment: .trailing, spacing: 4) {
             Text(used.map(Format.percent) ?? "—")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                // Colour stays on the bar; the figure takes it only as a warning.
-                .foregroundStyle(used == nil ? theme.textTertiary : Theme.isQuotaWarning(used) ? color : theme.textPrimary)
+                .foregroundStyle(used == nil ? theme.textTertiary : color)
                 .frame(height: 15)
             GeometryReader { geometry in
                 Capsule().fill(theme.track)
