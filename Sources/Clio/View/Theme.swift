@@ -78,8 +78,8 @@ struct Theme {
         warning: Color(hex: 0xFF9F0A),
         danger: Color(hex: 0xFF3B30),
         positive: Color(hex: 0x34C759),
-        quotaSteps: [Color(hex: 0x28B446), Color(hex: 0x82C91E), Color(hex: 0xE5B400),
-                     Color(hex: 0xFF8C00), Color(hex: 0xFF3B30)],
+        quotaSteps: [Color(hex: 0x0A84FF), Color(hex: 0x28B446), Color(hex: 0xE5A900),
+                     Color(hex: 0xFF7A00), Color(hex: 0xFF3B30)],
         glassTint: Color.white.opacity(0.35),
         heatmap: [Color(hex: 0xEBEBF0), Color(hex: 0xDDD5F6), Color(hex: 0xB9AAEC),
                   Color(hex: 0x9380DC), Color(hex: 0x6E56CF)],
@@ -118,8 +118,8 @@ struct Theme {
         warning: Color(hex: 0xFF9F0A),
         danger: Color(hex: 0xFF453A),
         positive: Color(hex: 0x30D158),
-        quotaSteps: [Color(hex: 0x30D158), Color(hex: 0xA3E635), Color(hex: 0xFFD60A),
-                     Color(hex: 0xFF9F0A), Color(hex: 0xFF453A)],
+        quotaSteps: [Color(hex: 0x409CFF), Color(hex: 0x30D158), Color(hex: 0xFFD60A),
+                     Color(hex: 0xFF8F1F), Color(hex: 0xFF453A)],
         glassTint: Color.black.opacity(0.35),
         heatmap: [Color.white.opacity(0.08), Color(hex: 0x3A2F73), Color(hex: 0x5846B0),
                   Color(hex: 0x7B67E0), Color(hex: 0xB6A8FF)],
@@ -171,7 +171,7 @@ struct Theme {
         fraction.map { Int((min(1, max(0, $0)) * 100).rounded()) }
     }
 
-    /// Bar and label color for a quota window, stepped every 20% from green to red.
+    /// Bar and label color for a quota window, stepped every 20% from blue to red.
     func quotaColor(percent: Int?, fallback: Color? = nil) -> Color {
         guard let percent else { return fallback ?? track }
         let index = min(quotaSteps.count - 1, max(0, percent / 20))

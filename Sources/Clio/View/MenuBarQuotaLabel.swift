@@ -65,7 +65,7 @@ struct MenuBarQuotaLabel: View {
     private func percentage(_ usedFraction: Double?) -> some View {
         let used = Self.usedPercent(usedFraction)
         return Text(used.map { "\($0)%" } ?? "—")
-            .foregroundStyle(color(for: used))
+            .foregroundStyle(used == 0 ? foreground : color(for: used))
             .fixedSize()
     }
 

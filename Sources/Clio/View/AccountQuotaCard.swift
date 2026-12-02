@@ -233,11 +233,12 @@ private struct AccountQuotaRow: View {
         let now = Date()
         let reset = reading.resetDate(window, now: now)
         let used = reading.fraction(window)
-        let color = theme.quotaColor(used)
+        let percent = Theme.quotaPercent(used)
+        let color = theme.quotaColor(percent: percent)
         return VStack(alignment: .trailing, spacing: 4) {
             Text(used.map(Format.percent) ?? "—")
                 .font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                .foregroundStyle(used == nil ? theme.textTertiary : color)
+                .foregroundStyle(percent == nil ? theme.textTertiary : percent == 0 ? theme.textPrimary : color)
                 .frame(height: 15)
             GeometryReader { geometry in
                 Capsule().fill(theme.track)

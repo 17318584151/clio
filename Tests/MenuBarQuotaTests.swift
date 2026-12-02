@@ -29,8 +29,8 @@ enum MenuBarQuotaTests {
                                               isDark: true, showsPercentages: false),
                             background: .black)
         for (used, y) in [(0.30, fiveHourY), (0.12, weekY)] {
-            let filled = color(bitmap, fraction: used - 0.04, y: y).greenComponent
-            let gap = color(bitmap, fraction: used + 0.04, y: y).greenComponent
+            let filled = color(bitmap, fraction: used - 0.04, y: y).brightnessComponent
+            let gap = color(bitmap, fraction: used + 0.04, y: y).brightnessComponent
             guard filled > 0.7, gap < 0.4 else {
                 print("\(Int(used * 100))% used bar is inaccurate: filled=\(filled), gap=\(gap)")
                 exit(1)
@@ -38,10 +38,10 @@ enum MenuBarQuotaTests {
         }
         for isDark in [false, true] {
             let cases: [(used: Int, hex: UInt32)] = [
-                (0, isDark ? 0x30D158 : 0x28B446), (19, isDark ? 0x30D158 : 0x28B446),
-                (20, isDark ? 0xA3E635 : 0x82C91E), (39, isDark ? 0xA3E635 : 0x82C91E),
-                (40, isDark ? 0xFFD60A : 0xE5B400), (59, isDark ? 0xFFD60A : 0xE5B400),
-                (60, isDark ? 0xFF9F0A : 0xFF8C00), (79, isDark ? 0xFF9F0A : 0xFF8C00),
+                (0, isDark ? 0x409CFF : 0x0A84FF), (19, isDark ? 0x409CFF : 0x0A84FF),
+                (20, isDark ? 0x30D158 : 0x28B446), (39, isDark ? 0x30D158 : 0x28B446),
+                (40, isDark ? 0xFFD60A : 0xE5A900), (59, isDark ? 0xFFD60A : 0xE5A900),
+                (60, isDark ? 0xFF8F1F : 0xFF7A00), (79, isDark ? 0xFF8F1F : 0xFF7A00),
                 (80, isDark ? 0xFF453A : 0xFF3B30), (100, isDark ? 0xFF453A : 0xFF3B30),
             ]
             for (used, hex) in cases {
