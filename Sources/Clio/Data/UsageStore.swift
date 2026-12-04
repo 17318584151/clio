@@ -185,6 +185,8 @@ final class UsageStore: ObservableObject {
     @Published private(set) var switchingAccountID: String?
     @Published private(set) var switchErrors: [String: String] = [:]
     private var lastOrcaLoad: Date?
+    /// Kept from the last successful Orca read so its agy logins stay listed while Orca is down.
+    private var orcaAntigravityEmails: [String] = []
     /// Bumped per Orca read so a slower, older read can't overwrite a newer one.
     private var orcaLoadGeneration = 0
     private var lastAccountQueries: [String: Date] = [:]
@@ -220,7 +222,8 @@ final class UsageStore: ObservableObject {
     /// Status-line tools re-read their pushed feed each time; only Codex is queried.
     func refreshAccounts(force: Bool = false) {
         guard !isPreview else { return }
-        let accounts = QuotaAccount.discover(extraDirectories: extraAccountDirectories)
+        let accounts = QuotaAccount.discover(extraDirectories: extraAccountDirectories,
+                                             antigravityEmails: orcaAntigravityEmails)
         let now = Date()
         let previousAccounts = Dictionary(uniqueKeysWithValues: accountQuotas.map { ($0.id, $0) })
         accountQuotas = accounts.map { account in
@@ -248,8 +251,16 @@ final class UsageStore: ObservableObject {
         Task { [weak self] in
             let state = await Task.detached(priority: .utility) { OrcaAccounts.load(accounts: accounts) }.value
             guard let self, generation == self.orcaLoadGeneration else { return }
-            self.orca = state
+            self.applyOrca(state)
         }
+    }
+
+    /// Lists agy logins Orca adds or removes without waiting for the next refresh.
+    private func applyOrca(_ state: OrcaAccounts?) {
+        orca = state
+        guard let emails = state?.antigravityEmails, emails != orcaAntigravityEmails else { return }
+        orcaAntigravityEmails = emails
+        refreshAccounts()
     }
 
     /// The menu bar follows the Claude login Orca launches with, falling back to
@@ -273,9 +284,9 @@ final class UsageStore: ObservableObject {
             }.value
             guard let self else { return }
             self.switchErrors[account.id] = error
-            self.orca = state ?? self.orca
             self.lastOrcaLoad = Date()
             self.switchingAccountID = nil
+            self.applyOrca(state ?? self.orca)
         }
     }
 
@@ -327,7 +338,8 @@ final class UsageStore: ObservableObject {
         self.readers = readers
         self.accountQuery = accountQuery
         self.codexQuery = codexQuery
-        accountQuotas = QuotaAccount.discover(extraDirectories: extraAccountDirectories).map { AccountQuota.cached($0) }
+        accountQuotas = QuotaAccount.discover(extraDirectories: extraAccountDirectories,
+                                              antigravityEmails: orcaAntigravityEmails).map { AccountQuota.cached($0) }
         prefs.$refreshInterval
             .removeDuplicates()
             .sink { [weak self] interval in self?.startTimer(interval) }
@@ -426,7 +438,9 @@ final class UsageStore: ObservableObject {
         let origin = await PriceService.shared.origin
         let fetchedAt = await PriceService.shared.lastFetch
 
-        let antigravityLimits = accountQuotas.first { $0.account.tool == .antigravity }?.quota
+        // The agy login Orca launches with, otherwise the one agy last signed in with.
+        let agyAccounts = accountQuotas.filter { $0.account.tool == .antigravity }
+        let antigravityLimits = (agyAccounts.first { orca?.active.contains($0.id) == true } ?? agyAccounts.first)?.quota
         let quotaConfig = Tool.allCases.reduce(into: [Tool: DashboardBuilder.QuotaConfig]()) { table, tool in
             let configured = prefs.planName[tool.rawValue]
             let detected: (plan: String?, limits: RateLimitSnapshot?) = switch tool {

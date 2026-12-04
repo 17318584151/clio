@@ -181,7 +181,7 @@ Claude Code 自己写入 `~/.claude.json` 的额度缓存同样会被读取，�
 
 ### 多账号已用额度
 
-面板按账号并列展示 Claude Code、Codex 和 Antigravity 的已用额度、更新时间、重置时间及额度来源。自动识别系统默认登录目录、Orca 的 Claude 托管目录、Codex 运行目录和 agy 的登录账号；同一账号的重复目录只显示一次。Orca 当前用于启动 Claude Code 与 agy 的账号会标注「正在使用」。悬停其他账号时，账号下方一行的开头（即「正在使用」所在的位置）出现 **切换到此账号**（也可右键选择「在 Orca 中使用此账号」），效果与 Orca 状态栏的账号切换器相同：之后由 Orca 启动的 agent 使用该账号，已运行的会话不受影响。切换通过 Orca 官方 CLI（`orca account select`）完成，需要 Orca 正在运行；在 Orca 中直接切换的结果一分钟内同步到 Clio。Codex 暂不支持切换。其他客户端可在设置的「账号额度 → 添加…」中选择已有配置目录。移除自定义接入不会删除目录或退出登录。
+面板按账号并列展示 Claude Code、Codex 和 Antigravity 的已用额度、更新时间、重置时间及额度来源。自动识别系统默认登录目录、Orca 的 Claude 托管目录、Codex 运行目录、agy 的登录账号以及 Orca 管理的 agy 账号；同一账号的重复目录只显示一次。Orca 当前用于启动 Claude Code 与 agy 的账号会标注「正在使用」。悬停其他账号时，账号下方一行的开头（即「正在使用」所在的位置）出现 **切换到此账号**（也可右键选择「在 Orca 中使用此账号」），效果与 Orca 状态栏的账号切换器相同：之后由 Orca 启动的 agent 使用该账号，已运行的会话不受影响。切换通过 Orca 官方 CLI（`orca account select`）完成，需要 Orca 正在运行；在 Orca 中直接切换的结果一分钟内同步到 Clio。Codex 暂不支持切换。其他客户端可在设置的「账号额度 → 添加…」中选择已有配置目录。移除自定义接入不会删除目录或退出登录。
 
 Codex 账号使用自己的配置目录调用 Codex CLI 查询；不会执行账号切换。超过 5 个账号时额度区域可滚动。Claude Code 与 agy 账号展示本地缓存或状态栏推送的有效百分比及进度条，保留原始获取时间；跨过窗口重置时间或 5 小时窗口尚未开始时进度归零为 0%，Claude Code 本周额度顺延显示下一次重置时间，5 小时窗口显示「5小时后更新」。Codex 缓存超过两个查询周期时显示「—」和「未知」。
 
@@ -193,7 +193,7 @@ Codex 账号使用自己的配置目录调用 Codex CLI 查询；不会执行账
 
 agy 只通过状态栏提供额度。在设置的「账号额度」中对 Antigravity 账号点击 **接入状态栏**，Clio 会备份 `~/.gemini/antigravity-cli/settings.json` 并保留原有状态栏命令；之后 agy 每次刷新状态栏时，Clio 记录其 Gemini 5 小时与每周额度（`gemini-5h`、`gemini-weekly`），按 1 减剩余比例换算为已用额度。未使用过的额度桶没有重置时间。第三方模型额度暂不展示。Clio 不对 agy 发起额度查询；推送的额度在窗口重置前一直有效。
 
-账号取自 agy 最近一次运行日志（`~/.gemini/antigravity-cli/log/cli-*.log`）记录的登录邮箱，额度推送按推送中的邮箱归属账号。
+账号取自 agy 最近一次运行日志（`~/.gemini/antigravity-cli/log/cli-*.log`）记录的登录邮箱，以及 Orca 管理的 agy 账号（通过 `orca account list` 读取，Orca 未运行时沿用上次结果）。所有 agy 账号共用同一份状态栏设置，接入一次即对各账号生效；额度推送按推送中的邮箱归属账号，未运行过的账号显示「尚未推送」。顶部 Gemini 订阅额度跟随 Orca 当前使用的 agy 账号，未选择时取 agy 最近登录的账号。
 
 ### Codex 额度同步
 

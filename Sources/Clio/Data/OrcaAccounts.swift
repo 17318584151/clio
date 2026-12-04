@@ -14,6 +14,8 @@ struct OrcaAccounts: Equatable {
     var targets: [String: Target] = [:]
     /// Clio accounts Orca currently launches with.
     var active: Set<String> = []
+    /// agy logins Orca manages; they are listed even before they push quota.
+    var antigravityEmails: [String] = []
 
     /// Switching only applies when at least two accounts exist for the same agent
     /// and this one is not already active.
@@ -44,7 +46,7 @@ struct OrcaAccounts: Equatable {
 
     /// Claude logins are matched by the identity in their configuration directory,
     /// so a managed folder that repeats the system login maps to the same row.
-    /// Antigravity accounts are matched by email.
+    /// Antigravity accounts are matched by email and all become rows.
     static func parse(_ data: Data, accounts: [QuotaAccount],
                       identify: (URL) -> String? = { QuotaAccount.read(directory: $0)?.id }) -> OrcaAccounts? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -69,7 +71,7 @@ struct OrcaAccounts: Equatable {
             for account in antigravity["accounts"] as? [[String: Any]] ?? [] {
                 guard let id = account["id"] as? String, let email = account["email"] as? String else { continue }
                 let clioID = RateLimitBridge.antigravityID(email)
-                guard known.contains(clioID) else { continue }
+                state.antigravityEmails.append(email)
                 state.targets[clioID] = Target(agent: "antigravity", account: id)
                 if id == activeID { state.active.insert(clioID) }
             }

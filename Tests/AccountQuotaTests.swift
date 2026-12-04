@@ -114,6 +114,12 @@ enum AccountQuotaTests {
         precondition(agy.name == "Agy@example.com" && agy.id == RateLimitBridge.antigravityID("agy@example.com"),
                      "the newest CLI log naming a login identifies the account")
         precondition(QuotaAccount.discover(home: home).last == agy, "Antigravity is listed after Claude Code and Codex")
+        let agyRows = QuotaAccount.discover(home: home, antigravityEmails: ["AGY@example.com", "other@example.com"])
+            .filter { $0.tool == .antigravity }
+        precondition(agyRows.map(\.id) == [agy.id, RateLimitBridge.antigravityID("other@example.com")]
+                     && agyRows.map(\.isDefault) == [true, false]
+                     && agyRows.allSatisfy { $0.directory == agy.directory },
+                     "Orca's agy logins join the signed-in one, once per email, sharing agy's directory")
         precondition(AccountQuota.cached(agy, support: home).status == "尚未推送")
         let agyReset = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 + 3600).rounded())
         let agyPayload = try JSONSerialization.data(withJSONObject: [
@@ -150,13 +156,17 @@ enum AccountQuotaTests {
         let orca = OrcaAccounts.parse(try orcaList(claudeActive: "managed-id"), accounts: rows, identify: identify)!
         precondition(orca.targets == [primary.id: .init(agent: "claude", account: "system"),
                                       second.id: .init(agent: "claude", account: "managed-id"),
-                                      agy.id: .init(agent: "antigravity", account: "agy-id")],
-                     "each shown login maps to the first Orca account for it; unknown logins are left out")
+                                      agy.id: .init(agent: "antigravity", account: "agy-id"),
+                                      RateLimitBridge.antigravityID("other@example.com"): .init(agent: "antigravity", account: "other-id")],
+                     "each shown Claude login maps to the first Orca account for it; every Orca agy login is a target")
+        precondition(orca.antigravityEmails == ["AGY@example.com", "other@example.com"], "Orca's agy logins are listed")
         precondition(orca.active == [second.id, agy.id], "Orca's active Claude and agy accounts are marked")
-        precondition(orca.canSwitch(to: primary.id) && !orca.canSwitch(to: second.id) && !orca.canSwitch(to: agy.id),
+        precondition(orca.canSwitch(to: primary.id) && !orca.canSwitch(to: second.id) && !orca.canSwitch(to: agy.id)
+                     && orca.canSwitch(to: RateLimitBridge.antigravityID("other@example.com")),
                      "switching is enabled only for inactive accounts when the agent has multiple targets")
         var singleAgy = orca
         singleAgy.active.remove(agy.id)
+        singleAgy.targets[RateLimitBridge.antigravityID("other@example.com")] = nil
         precondition(!singleAgy.canSwitch(to: agy.id),
                      "a lone account for an agent cannot be switched to even if Orca reports no active account")
         let systemActive = OrcaAccounts.parse(try orcaList(claudeActive: nil), accounts: rows, identify: identify)

@@ -106,6 +106,7 @@ struct SettingsContent: View {
     @EnvironmentObject private var store: UsageStore
     @Environment(\.colorScheme) private var scheme
     @Environment(\.isSnapshot) private var isSnapshot
+    /// Keyed by settings file: agy logins share one.
     @State private var bridgeStates: [String: StatusLineInstaller.State] = [:]
     @State private var bridgeError: String?
     @ObservedObject private var updater = Updater.shared
@@ -299,7 +300,7 @@ struct SettingsContent: View {
 
     private func statusLineButton(for account: QuotaAccount) -> some View {
         let settings = account.directory.appending(path: "settings.json")
-        let state = bridgeStates[account.id] ?? StatusLineInstaller.state(at: settings)
+        let state = bridgeStates[settings.path] ?? StatusLineInstaller.state(at: settings)
         return Button(state == .installed ? "移除状态栏接入" : "接入状态栏") {
             do {
                 if state == .installed {
@@ -311,7 +312,7 @@ struct SettingsContent: View {
             } catch {
                 bridgeError = "无法修改 \(account.name) 的状态栏设置：\(error.localizedDescription)"
             }
-            bridgeStates[account.id] = StatusLineInstaller.state(at: settings)
+            bridgeStates[settings.path] = StatusLineInstaller.state(at: settings)
         }
         .controlSize(.small)
         .disabled(state == .unavailable)

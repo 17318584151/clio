@@ -10,7 +10,7 @@ struct QuotaAccount: Identifiable, Equatable {
     let isDefault: Bool
 
     static func discover(home: URL = FileManager.default.homeDirectoryForCurrentUser,
-                         extraDirectories: [String] = []) -> [QuotaAccount] {
+                         extraDirectories: [String] = [], antigravityEmails: [String] = []) -> [QuotaAccount] {
         let orca = home.appending(path: "Library/Application Support/orca")
         var candidates = [home.appending(path: ".claude"), home.appending(path: ".codex")]
         for folder in ["claude-profiles", "codex-profiles"] {
@@ -25,7 +25,11 @@ struct QuotaAccount: Identifiable, Equatable {
             guard let account = read(directory: directory, home: home), seen.insert(account.id).inserted else { return nil }
             return account
         }
-        if let antigravity = antigravity(home: home) { accounts.append(antigravity) }
+        // agy keeps one login directory; Orca swaps the account it launches with.
+        let directory = home.appending(path: ".gemini/antigravity-cli")
+        let agy = [antigravity(home: home)].compactMap { $0 }
+            + antigravityEmails.map { antigravity(email: $0, directory: directory, isDefault: false) }
+        accounts += agy.filter { seen.insert($0.id).inserted }
         return Tool.allCases.flatMap { tool in accounts.filter { $0.tool == tool } }
     }
 
@@ -39,10 +43,14 @@ struct QuotaAccount: Identifiable, Equatable {
             let head = String(decoding: handle.readData(ofLength: 64 * 1024), as: UTF8.self)
             try? handle.close()
             guard let email = head.matches(of: #/applyAuthResult: email=([^,\s]+)/#).last?.1 else { continue }
-            return QuotaAccount(id: RateLimitBridge.antigravityID(String(email)), tool: .antigravity, name: String(email),
-                                directory: directory, profile: directory.appending(path: "settings.json"), isDefault: true)
+            return antigravity(email: String(email), directory: directory, isDefault: true)
         }
         return nil
+    }
+
+    private static func antigravity(email: String, directory: URL, isDefault: Bool) -> QuotaAccount {
+        QuotaAccount(id: RateLimitBridge.antigravityID(email), tool: .antigravity, name: email,
+                     directory: directory, profile: directory.appending(path: "settings.json"), isDefault: isDefault)
     }
 
     static func read(directory: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> QuotaAccount? {
