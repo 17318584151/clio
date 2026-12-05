@@ -121,7 +121,7 @@ struct AccountQuota: Identifiable {
     func resetDate(_ window: KeyPath<RateLimitSnapshot, RateLimitWindow?>, now: Date = Date()) -> Date? {
         guard let value = quota?[keyPath: window] else { return nil }
         guard account.tool == .claudeCode, window == \.sevenDay else { return value.resetsAt }
-        return value.nextReset(after: now, period: 7 * 24 * 3600)
+        return value.nextReset(after: now, period: RateLimitWindow.weekPeriod)
     }
 
     static func cached(_ account: QuotaAccount, support: URL = AppPaths.support) -> AccountQuota {
@@ -129,8 +129,14 @@ struct AccountQuota: Identifiable {
         let cache = account.tool == .claudeCode ? data.flatMap(ClaudeConfigReader.parse) : nil
         let feed = account.tool == .codex ? nil : RateLimitBridge.load(accountID: account.id, support: support)
         // Choose a snapshot as a unit so both windows share the shown timestamp.
+        let now = Date()
         let pushed = feed.map { $0.updatedAt > (cache?.updatedAt ?? .distantPast) } ?? false
-        let quota = pushed ? feed?.stabilized(against: cache, now: Date()) : cache
+        var quota = pushed ? feed?.stabilized(against: cache, now: now) : cache
+        if account.tool == .claudeCode, let other = pushed ? cache : feed {
+            let current = quota?.sevenDay
+            quota?.sevenDay = RateLimitWindow.fallback(current, previous: other.sevenDay,
+                                                       at: now, recurringPeriod: RateLimitWindow.weekPeriod)
+        }
         return AccountQuota(account: account,
             quota: quota,
             status: pushed ? "状态栏推送" : quota != nil ? "本地缓存"

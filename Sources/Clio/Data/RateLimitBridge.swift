@@ -57,10 +57,13 @@ enum RateLimitBridge {
         guard reading.fiveHour?.usedPercentage != nil || reading.sevenDay?.usedPercentage != nil else { return }
         if let previous = load(accountID: accountID, support: support) {
             // Each session reports only the windows its own responses carried,
-            // so a missing window is unknown here, not removed.
+            // so a missing window is unknown here, not removed. Claude's weekly
+            // reset recurs every 7 days, so its anchor is kept across weeks.
             let now = reading.updatedAt
-            if reading.fiveHour == nil, previous.fiveHour?.isCurrent(at: now) == true { reading.fiveHour = previous.fiveHour }
-            if reading.sevenDay == nil, previous.sevenDay?.isCurrent(at: now) == true { reading.sevenDay = previous.sevenDay }
+            let weeklyPeriod: TimeInterval? = accountID.hasPrefix("claude:") ? RateLimitWindow.weekPeriod : nil
+            reading.fiveHour = RateLimitWindow.fallback(reading.fiveHour, previous: previous.fiveHour, at: now)
+            reading.sevenDay = RateLimitWindow.fallback(reading.sevenDay, previous: previous.sevenDay,
+                                                        at: now, recurringPeriod: weeklyPeriod)
             reading = reading.stabilized(against: previous, now: now)
             if reading.fiveHour == previous.fiveHour && reading.sevenDay == previous.sevenDay
                 && reading.modelScoped == previous.modelScoped { return }

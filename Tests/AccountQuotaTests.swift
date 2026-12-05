@@ -100,6 +100,47 @@ enum AccountQuotaTests {
         let partial = RateLimitBridge.load(accountID: primary.id, support: home)
         precondition(partial?.fiveHour?.usedPercentage == 2 && partial?.sevenDay?.usedPercentage == 45,
                      "a session that has not seen the 5-hour window cannot erase it")
+        let expiredWeeklyReset = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 3600).rounded())
+        let expectedNextWeekly = expiredWeeklyReset.addingTimeInterval(RateLimitWindow.weekPeriod)
+        let expiredWeekly = try JSONSerialization.data(withJSONObject: [
+            "rate_limits": ["five_hour": ["used_percentage": 10],
+                            "seven_day": ["used_percentage": 80, "resets_at": expiredWeeklyReset.timeIntervalSince1970]]
+        ])
+        RateLimitBridge.capture(expiredWeekly, configDirectory: managed.path, home: home, support: home)
+        let fiveHourOnly = try JSONSerialization.data(withJSONObject: [
+            "rate_limits": ["five_hour": ["used_percentage": 99]]
+        ])
+        RateLimitBridge.capture(fiveHourOnly, configDirectory: managed.path, home: home, support: home)
+        let retainedWeekly = RateLimitBridge.load(accountID: switched.id, support: home)
+        precondition(retainedWeekly?.fiveHour?.usedPercentage == 99
+                     && retainedWeekly?.sevenDay?.usedPercentage == nil
+                     && retainedWeekly?.sevenDay?.resetsAt == expectedNextWeekly,
+                     "a Claude push omitting seven_day keeps the weekly reset anchor even after the previous week expired")
+        let weeklyNoReset = try JSONSerialization.data(withJSONObject: [
+            "rate_limits": ["seven_day": ["used_percentage": 12]]
+        ])
+        RateLimitBridge.capture(weeklyNoReset, configDirectory: managed.path, home: home, support: home)
+        let filledWeekly = RateLimitBridge.load(accountID: switched.id, support: home)
+        precondition(filledWeekly?.sevenDay?.usedPercentage == 12
+                     && filledWeekly?.sevenDay?.resetsAt == expectedNextWeekly,
+                     "a Claude seven_day push without resets_at inherits the weekly reset anchor")
+        // AccountQuota.cached also falls back to the other source's weekly reset anchor.
+        let anchoredDir = home.appending(path: "anchored")
+        let anchoredCacheReset = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 7200).rounded())
+        try write(anchoredDir.appending(path: ".claude.json"), [
+            "oauthAccount": ["accountUuid": "anchored", "organizationUuid": "org", "emailAddress": "anchored@example.com"],
+            "cachedUsageUtilization": ["accountUuid": "anchored",
+                                       "fetchedAtMs": (Date().timeIntervalSince1970 - 300) * 1000,
+                                       "utilization": ["seven_day": ["utilization": 50,
+                                                                     "resets_at": ISO8601DateFormatter().string(from: anchoredCacheReset)]]]
+        ])
+        let anchoredAccount = QuotaAccount.read(directory: anchoredDir, home: home)!
+        RateLimitBridge.capture(fiveHourOnly, configDirectory: anchoredDir.path, home: home, support: home)
+        let anchoredQuota = AccountQuota.cached(anchoredAccount, support: home)
+        precondition(anchoredQuota.quota?.fiveHour?.usedPercentage == 99
+                     && anchoredQuota.quota?.sevenDay?.usedPercentage == nil
+                     && anchoredQuota.resetDate(\.sevenDay) == anchoredCacheReset.addingTimeInterval(RateLimitWindow.weekPeriod),
+                     "a pushed snapshot omitting seven_day falls back to the cached weekly reset anchor")
 
         // agy names its login in each run's log and pushes quota buckets under that email.
         let agyLogs = home.appending(path: ".gemini/antigravity-cli/log")

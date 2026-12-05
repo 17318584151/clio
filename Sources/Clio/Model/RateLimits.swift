@@ -16,11 +16,30 @@ struct RateLimitWindow: Codable, Equatable {
         resetsAt.map { $0 > now } ?? true
     }
 
+    static let weekPeriod: TimeInterval = 7 * 24 * 3600
+
     /// The first reset after `now` for a window that recurs every `period`,
     /// rolling a passed reset forward by whole periods.
     func nextReset(after now: Date, period: TimeInterval) -> Date? {
         guard let resetsAt, resetsAt <= now else { return resetsAt }
         return resetsAt.addingTimeInterval(((now.timeIntervalSince(resetsAt) / period).rounded(.down) + 1) * period)
+    }
+
+    /// Fills a missing window or reset time from an earlier snapshot. For windows
+    /// that reset on a fixed schedule, a passed reset is rolled forward so the
+    /// schedule is never lost once observed.
+    static func fallback(_ current: RateLimitWindow?, previous: RateLimitWindow?, at now: Date,
+                         recurringPeriod: TimeInterval? = nil) -> RateLimitWindow? {
+        guard let previous else { return current }
+        if var current {
+            if current.resetsAt == nil, let period = recurringPeriod {
+                current.resetsAt = previous.nextReset(after: now, period: period)
+            }
+            return current
+        }
+        if previous.isCurrent(at: now) { return previous }
+        guard let period = recurringPeriod, let next = previous.nextReset(after: now, period: period) else { return nil }
+        return RateLimitWindow(usedPercentage: nil, resetsAt: next)
     }
 }
 
